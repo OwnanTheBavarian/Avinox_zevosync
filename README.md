@@ -33,6 +33,11 @@ folder, Google Drive included.
 |------|-------|------|------|-----------|------------|----------|
 | ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Live ride](docs/screenshots/phone-live.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
+The fork and shock pages, with each part's specifications and dials:
+
+![Fork and shock details: drawing, travel or stroke, target sag, maximum pressure, volume spacers, air valve and what each dial does](docs/screenshots/suspension-details.png)
+![Fork compression and shock rebound dials: the current click, and which way is firmer, softer, faster or slower](docs/screenshots/suspension-dials.png)
+
 The dashboard, served from the phone to a desktop browser:
 
 ![Dashboard overview](docs/screenshots/web-overview.png)
