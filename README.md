@@ -23,15 +23,15 @@ folder, Google Drive included.
 
 | Suspension dials | A ride | Bike and parts |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/phone-tour.gif" width="240" alt="Home, then the suspension setup: the inner compression knob turned two clicks out and back"> | <img src="docs/screenshots/phone-ride.gif" width="240" alt="A ride: dragging along the power chart, the readout above shows each value at that moment"> | <img src="docs/screenshots/phone-picker.gif" width="240" alt="Fitting a RockShox ZEB fork and Super Deluxe shock; the dials, pressures and fork travel follow"> |
+| <img src="docs/screenshots/phone-tour.gif" width="240" alt="Home, then the suspension setup: the inner compression knob turned two clicks out and back"> | <img src="docs/screenshots/phone-ride.gif" width="240" alt="A ride: dragging along the elevation profile moves the marker on the map and shows the values at that point"> | <img src="docs/screenshots/phone-picker.gif" width="240" alt="Fitting a RockShox ZEB fork and Super Deluxe shock; the dials, pressures and fork travel follow"> |
 | **Units and theme** | **Bike status** | **Charging** |
 | <img src="docs/screenshots/phone-display.gif" width="240" alt="Switching between miles and kilometers from the header"> | <img src="docs/screenshots/phone-status.gif" width="240" alt="Tapping the bike icon opens its status sheet with Sync now and Power on"> | <img src="docs/screenshots/phone-charging.gif" width="240" alt="The battery card glowing green while the bike charges to its 80% limit, then holding at max charge"> |
 | **Riding** | **Light and dark** | **Spacers and symptoms** |
 | <img src="docs/screenshots/phone-discharging.gif" width="240" alt="The live battery dropping while riding, its color fading from green to amber to red"> | <img src="docs/screenshots/phone-theme.gif" width="240" alt="Switching to the light theme, going through Rides, Bike and Settings, switching back to dark and returning to Home"> | <img src="docs/screenshots/phone-symptoms.gif" width="240" alt="Setting the fork's volume spacers, then picking the symptom Fork bottoms out too easily and applying its spacer change"> |
 
-| Home | Rides | Ride | Bike | Suspension | Settings |
-|------|-------|------|------|------------|----------|
-| ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
+| Home | Rides | Ride | Bike | Live ride | Suspension | Settings |
+|------|-------|------|------|-----------|------------|----------|
+| ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Live ride](docs/screenshots/phone-live.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
 The dashboard, served from the phone to a desktop browser:
 
@@ -54,15 +54,19 @@ The dashboard address and passcode shown are examples.
 
 ## What it does
 
-- **Home and Rides:** live status over Bluetooth (battery level, range
-  estimate, assist mode, temperatures, charging state and power) and the max charge limit, the
-  newest ride, miles per week, and a ride list. Each ride has a map colored by speed,
-  assist level, gear, heart-rate zone, elevation or battery drain, synced charts,
-  assist time and battery use per stretch.
-- **Bike:** a Live ride screen (speed, gear, assist mode, battery, cadence, power
-  and torque from the bike while riding), drive unit odometer, battery health, charge
-  cycles, the bike's range estimate in each assist mode, the suspension setup,
-  power on and off, and two home-screen widgets.
+- **Home:** live status over Bluetooth (battery level, range estimate, assist
+  mode, temperatures, charging state and power), the max charge limit, the newest
+  ride and miles per week.
+- **Rides:** a list of all rides. Each ride has an elevation profile colored by
+  assist mode, a map colored by speed, assist level, gear, heart-rate zone,
+  elevation or battery drain, synced charts, assist time and battery use per
+  stretch.
+- **Bike:** a drawing of the bike with the battery level and temperatures, the
+  odometer, battery health, charge cycles, the bike's range estimate in each
+  assist mode, the suspension setup, and power on and off.
+- **Live ride:** speed, gear, assist mode, battery, cadence, power and torque
+  from the bike while riding.
+- **Widgets:** two for the home screen.
 - **Suspension:** setup notes for the fork and shock, sag, profiles, and Ask AI
   for suggested changes (with Gemini Nano on phones that have it, or Claude
   with an Anthropic API key).
@@ -72,8 +76,9 @@ The dashboard address and passcode shown are examples.
   Import of all rides as one zip (with a GPX track per ride).
 - **Integrations:** each ride can go to a health server (a self-hosted health
   tracker) after a sync. Health Connect, Strava, Intervals.icu and a webhook are planned.
-- **App log:** Settings → Diagnostics → Share log shows a cleaned copy of the
-  log, to save as a file, copy as text or share.
+- **Diagnostics:** the app log, and a Debug data page (off by default) with the
+  values in the bike's Bluetooth messages. Both can be saved as a file, copied as
+  text or shared, without the serial number or locations.
 
 Ride data stays on the phone and in the chosen backup folder, unless an
 integration is set up. Map tiles load from OpenStreetMap. Ask AI questions stay

@@ -110,7 +110,7 @@ private fun ReportDialog(prefs: Prefs, now: List<BikeData.Item>, messages: Int, 
     val items = remember { now }
     val count = remember { messages }
     val text = BikeData.report(items, count, model, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE)
-    ShareTextDialog("Share report", "This is the full report. It has no position, serial number or raw data.", text, "zevosync-debug", onClose = onClose) {
+    ShareTextDialog("Share report", "This is the full report. It has no location, serial number or raw data.", text, "zevosync-debug", onClose = onClose) {
         OutlinedTextField(model, { model = it.take(60); prefs.bikeDataModel = model }, singleLine = true, label = { Text("Bike model (optional)") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
     }

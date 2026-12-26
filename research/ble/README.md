@@ -64,11 +64,3 @@ for:
   7.2 at 244).
 - SMP lines (`PAIRING_*`) are the normal Bluetooth pairing, not the app's
   handshake; they only appear if the bike re-pairs.
-
-## 4. Then
-
-- Readable → write down the frame format in `docs/FINDINGS.md` §3 and build a
-  reader (Raspberry Pi or ESP32 where the bike is parked). Check first whether
-  the bike accepts a second central while Avinox Ride is connected.
-- Encrypted → record it in `docs/FINDINGS.md` §3 and park; the remaining
-  routes are a live hook (root or a repackaged app) or the cloud API.

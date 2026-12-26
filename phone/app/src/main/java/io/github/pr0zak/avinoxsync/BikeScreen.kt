@@ -92,7 +92,7 @@ fun BikeScreen(m: BikeModel, onLive: () -> Unit, onSuspension: () -> Unit, onBik
             Column(side.padding(top = 18.dp)) {
                 if (BikeData.shown(context)) {
                     val on = (m.reach == BikeBle.Reach.ON || (BuildConfig.DEBUG && LiveRide.demo)) && m.busy == null
-                    InfoRow("Debug data", if (on) "" else "Bike not on", onClick = if (on) onBikeData else null)
+                    InfoRow("Debug data", if (on) "" else "Not connected", onClick = if (on) onBikeData else null)
                 }
                 val s = m.suspension
                 InfoRow("Suspension setup", when {

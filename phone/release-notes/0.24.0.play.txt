@@ -1,0 +1,6 @@
+• Bike tab: new layout with a drawing of the bike, battery health, charge cycles and range by assist mode
+• Ride page: elevation profile colored by assist mode
+• Live values continue after a short switch to another app
+• Home shows the charging power
+• New Debug data page, off by default, in Settings → Diagnostics
+• The app log can be saved, copied or shared; the GitHub upload has been removed

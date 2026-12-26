@@ -45,7 +45,7 @@ app moves it back to the normal schedule.
 ## Reporting a problem
 
 Settings → Diagnostics → **Share log** shows a copy of the app's log with the
-bike serial, Bluetooth details, addresses, positions and dates removed. Save it
+bike serial, Bluetooth details, addresses, locations and dates removed. Save it
 as a file, copy it as text or share it, and open an issue on this repository
 with:
 
