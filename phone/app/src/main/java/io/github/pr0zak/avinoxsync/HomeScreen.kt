@@ -166,7 +166,8 @@ internal fun batteryColor(pct: Int?, c: AvxColors): Color = when {
 private fun BatteryHero(m: BikeModel) {
     val c = Avx.c
     val b = m.battery()
-    val live = m.live
+    // Until the first new reading, the one from before the screen left; b.live is false then.
+    val live = m.live ?: m.held
     val pct = b.pct
     val charging = live?.charging == true
     // The bike does not report a connected charger while it is not charging, so only the level is known.
@@ -176,13 +177,13 @@ private fun BatteryHero(m: BikeModel) {
     val levelTarget = if (pct != null && charging) c.accent else batteryColor(pct, c)
     val level by androidx.compose.animation.animateColorAsState(levelTarget, tween(600), label = "level")
     // The bike is on and not charging.
-    val draining = live != null && !live.charging && !atLimit
+    val draining = b.live && live != null && !live.charging && !atLimit
     val still = rememberReduceMotion()
     val pulse = rememberInfiniteTransition(label = "pulse")
     val glowA = pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow")
     val glow = if (still) 1f else glowA.value
     // While charging, the card glows green and pulses slowly.
-    val glowing = charging
+    val glowing = charging && b.live
     val halo = if (!glowing) 0f else if (still) 0.6f else 0.3f + 0.7f * glowA.value
     Box(
         Modifier.fillMaxWidth()
@@ -249,7 +250,7 @@ private fun BatteryHero(m: BikeModel) {
             if (live?.chargeLimit != null) {
                 Spacer(Modifier.height(10.dp))
                 Lbl("Max charge")
-                ChargeSlider(BikeBle.CHARGE_LIMITS, m.pendingLimit ?: live.chargeLimit, enabled = m.busy == null) { m.setLimit(it) }
+                ChargeSlider(BikeBle.CHARGE_LIMITS, m.pendingLimit ?: live.chargeLimit, enabled = m.busy == null && b.live) { m.setLimit(it) }
             }
         }
     }

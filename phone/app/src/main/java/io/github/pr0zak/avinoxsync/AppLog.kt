@@ -90,7 +90,6 @@ object AppLog {
         val exact = serials + urls + urls.mapNotNull { hostOf(it) } + listOf(
             secrets.get(SecretStore.ANTHROPIC_KEY).orEmpty(),
             secrets.get(SecretStore.HEALTH_TOKEN).orEmpty(),
-            secrets.get(SecretStore.GITHUB_TOKEN).orEmpty(),
         )
         return redact(header + relativeTimes(log, System.currentTimeMillis()), exact)
     }
@@ -135,9 +134,19 @@ object AppLog {
         return t
     }
 
-    /** Suggested filename for saving a log copy at [nowMs] in [zone] (local time by default). */
-    fun fileName(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String =
-        "zevosync-log-${fileTime.format(Instant.ofEpochMilli(nowMs).atZone(zone))}.txt"
+    /** Suggested name for a file saved at [nowMs] in [zone] (local time by default). */
+    fun fileName(name: String = "zevosync-log", nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String =
+        "$name-${fileTime.format(Instant.ofEpochMilli(nowMs).atZone(zone))}.txt"
+
+    /**
+     * [text] as it fits on the clipboard: Android refuses a clip near 1 MB, so a longer log keeps
+     * its header and its newest lines.
+     */
+    internal fun forClipboard(text: String, max: Int = 200_000): String {
+        if (text.length <= max) return text
+        val header = text.substringBefore("----\n", "").let { if (it.isEmpty()) "" else "$it----\n" }
+        return header + "(older lines left out)\n" + text.takeLast(max).substringAfter('\n')
+    }
 
     /** Writes the cleaned log [text] to the user-chosen [uri]. */
     suspend fun saveTo(context: Context, uri: Uri, text: String): Boolean = withContext(Dispatchers.IO) {
@@ -153,17 +162,21 @@ object AppLog {
         }
     }
 
-    /** Opens the share sheet with the cleaned log as a text file. */
-    fun share(context: Context, text: String) {
+    /** Opens the phone's share sheet with [text] as a file; false when it could not be opened. */
+    fun share(context: Context, title: String, name: String, text: String): Boolean = try {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        val f = File(dir, "zevosync-log.txt")
+        val f = File(dir, "$name.txt")
         f.writeText(text)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
             .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "ZevoSync log")
+            .putExtra(Intent.EXTRA_SUBJECT, name)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, "Share the log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: Exception) {
+        w("ZevoSync", "could not share", e)
+        false
     }
 }

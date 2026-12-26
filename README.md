@@ -45,7 +45,7 @@ The dashboard address and passcode shown are examples.
 
 ## Docs
 
-- [Troubleshooting, Bluetooth tests and other bikes](docs/TROUBLESHOOTING.md)
+- [Troubleshooting and other bikes](docs/TROUBLESHOOTING.md)
 - [Ride file format and Bluetooth protocol notes](docs/FINDINGS.md)
 - [Amflow models and their suspension](docs/BIKES.md)
 - [Bluetooth capture method](research/ble/README.md)
@@ -73,7 +73,7 @@ The dashboard address and passcode shown are examples.
 - **Integrations:** each ride can go to a health server (a self-hosted health
   tracker) after a sync. Health Connect, Strava, Intervals.icu and a webhook are planned.
 - **App log:** Settings → Diagnostics → Share log shows a cleaned copy of the
-  log, then uploads it as a secret gist or sends it as a file.
+  log, to save as a file, copy as text or share.
 
 Ride data stays on the phone and in the chosen backup folder, unless an
 integration is set up. Map tiles load from OpenStreetMap. Ask AI questions stay
@@ -179,7 +179,7 @@ parser improves. The file format and the Bluetooth protocol notes are in
 | `web/` | The dashboard's files (plain HTML and JS; uPlot and Leaflet vendored), bundled into the app at build time. |
 | [`research/ble/`](research/ble/README.md) | Tools for reading Bluetooth captures. |
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | Ride file format and Bluetooth protocol notes. |
-| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Sync messages, the Bluetooth tests in the app, and what to collect for another bike. |
+| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Sync messages, and what to collect for another bike. |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Building, tests and releases. |
 
 ## Credits

@@ -51,13 +51,18 @@
                 android:value="Serves the ride dashboard to a browser on the same Wi-Fi while the user has it switched on." />
         </service>
 
+        <!-- Alarm: lets go of the bike a minute after the app left the screen. -->
+        <receiver
+            android:name=".LeaveReceiver"
+            android:exported="false" />
+
         <!-- WorkManager's foreground service for manual bike syncs over Bluetooth. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="connectedDevice"
             tools:node="merge" />
 
-        <!-- Hands the cleaned log to the app the user picks in the share sheet. -->
+        <!-- Hands the cleaned log or a debug report to the app the user picks in the share sheet. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

@@ -83,13 +83,15 @@ fun Lbl(text: String, modifier: Modifier = Modifier, color: Color = Avx.c.ink2) 
 fun Num(
     value: String, size: Int, modifier: Modifier = Modifier, unit: String? = null,
     color: Color = Avx.c.ink, weight: FontWeight = FontWeight.SemiBold,
+    /** Puts the unit on the number's baseline; for large numbers, where it would otherwise hang below. */
+    onBaseline: Boolean = false,
 ) {
     Row(modifier, verticalAlignment = Alignment.Bottom) {
-        Text(value, style = AvxType.num(size, weight), color = color, maxLines = 1)
+        Text(value, style = AvxType.num(size, weight), color = color, maxLines = 1, modifier = if (onBaseline) Modifier.alignByBaseline() else Modifier)
         if (unit != null) {
             Text(
                 unit, fontSize = (size * 0.5f).coerceAtLeast(10f).sp, fontWeight = FontWeight.Medium, color = Avx.c.ink2,
-                modifier = Modifier.padding(start = 2.dp, bottom = (size * 0.08f).dp), maxLines = 1,
+                modifier = if (onBaseline) Modifier.alignByBaseline().padding(start = 3.dp) else Modifier.padding(start = 2.dp, bottom = (size * 0.08f).dp), maxLines = 1,
             )
         }
     }

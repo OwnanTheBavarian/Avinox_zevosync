@@ -29,6 +29,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,6 +49,8 @@ class BikeModel internal constructor(
     val snack: SnackbarHostState,
 ) {
     var state by mutableStateOf<BikeBle.State?>(null)            // null = checking
+    /** The last live reading before the connection was let go; see [held]. */
+    private var lastReading by mutableStateOf<BikeBle.Live?>(null)
     var latest by mutableStateOf<JSONObject?>(null)
     /** Every ride on the phone, newest first; null until loaded or when reading them failed. */
     var rides by mutableStateOf<List<JSONObject>?>(null)
@@ -71,6 +75,22 @@ class BikeModel internal constructor(
     internal var requestBt: () -> Unit = {}
 
     fun hasBt() = BikeBle.hasPermission(context)
+
+    /** The live reading from before the screen left, shown as old until a new one arrives. */
+    val held: BikeBle.Live? get() = if (live != null) null else heldReading(lastReading, state, System.currentTimeMillis())
+
+    internal fun onWatch(st: BikeBle.State) {
+        state = st
+        // Also when the bike is off or away: its old values must not come back later.
+        if (st.live != null || st.reach != BikeBle.Reach.ON) lastReading = null
+    }
+
+    /** Lets go of the bike; the last reading stays for the way back. */
+    internal fun letGo() {
+        state?.live?.let { lastReading = it }
+        state = null
+        BikeBle.disconnect()
+    }
 
     val reach: BikeBle.Reach? get() = state?.reach
     val busy: String? get() = commandBusy ?: if (syncStatus.running) (syncStatus.message ?: "Syncing…") else null
@@ -253,6 +273,14 @@ class BikeModel internal constructor(
     }
 }
 
+/** How old a reading may be and still be shown while the app connects again. */
+private const val HELD_MS = 10 * 60_000L
+
+/** [last] while the bike is being checked and has not sent a new reading; null when it is off, away, or [last] is too old. */
+internal fun heldReading(last: BikeBle.Live?, state: BikeBle.State?, now: Long): BikeBle.Live? = last?.takeIf {
+    (state == null || (state.reach == BikeBle.Reach.ON && state.live == null)) && now - it.at in 0..HELD_MS
+}
+
 fun isoMs(s: String): Long? = runCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
 
 private fun parseTrack(a: JSONArray): List<Pair<Double, Double>> = (0 until a.length()).mapNotNull { i ->
@@ -285,23 +313,34 @@ fun rememberBikeModel(active: Boolean, snack: SnackbarHostState): BikeModel {
     }
 
     // Live while the screen is in front: one connection that reports every
-    // status push; dropped when the app goes to the background, and paused
-    // while a sync, power or charge-limit command uses the bike.
+    // status push; dropped a minute after the app goes to the background, and
+    // paused while a sync, power or charge-limit command uses the bike.
     var resumed by remember { mutableStateOf(false) }
+    // Not Compose state: it changes after the screen has stopped, when nothing recomposes.
+    // Above 0 while the bike is watched. Each start has a new number, so a stop and a start in quick
+    // succession still end the old watch.
+    val watching = remember { MutableStateFlow(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) resumed = true
-            // Back in front: the bike may have changed while away, so check again.
+            if (e == Lifecycle.Event.ON_RESUME) {
+                Leaving.cancel("bike")
+                resumed = true
+                if (watching.value <= 0) watching.value = 1 - watching.value
+            }
+            // A quick look at another app keeps the connection: a new one takes seconds.
             if (e == Lifecycle.Event.ON_PAUSE) {
                 resumed = false
-                m.state = null
-                BikeBle.disconnect()
+                Leaving.later(context, "bike") {
+                    if (watching.value > 0) watching.value = -watching.value
+                    m.letGo()
+                }
             }
         }
         lifecycle.addObserver(obs)
         onDispose {
             lifecycle.removeObserver(obs)
+            Leaving.cancel("bike")
             BikeBle.disconnect()
         }
     }
@@ -309,24 +348,22 @@ fun rememberBikeModel(active: Boolean, snack: SnackbarHostState): BikeModel {
     // connection, as leaving the old Home screen did.
     DisposableEffect(active) {
         onDispose {
-            if (active) {
-                m.state = null
-                BikeBle.disconnect()
-            }
+            if (active) m.letGo()
         }
     }
-    LaunchedEffect(resumed, active, m.busy, m.btTick, m.watchKey) {
-        if (!resumed || !active || m.busy != null || !m.hasBt()) return@LaunchedEffect
-        BikeBle.watch(context) { st ->
-            m.state = st
+    LaunchedEffect(active, m.busy, m.btTick, m.watchKey) {
+        if (!active || m.busy != null || !m.hasBt()) return@LaunchedEffect
+        watching.collectLatest { run -> if (run > 0) BikeBle.watch(context) { st ->
+            m.onWatch(st)
             m.prefs.lastReach = st.reach.name
             st.live?.let {
                 val redraw = it.at - m.prefs.lastLiveAt > 60_000 || it.batteryPct != m.prefs.lastLiveBattery
                 m.prefs.lastLiveBattery = it.batteryPct; m.prefs.lastLiveAt = it.at
                 if (redraw) SyncWidget.refresh(context)
-                ChargeNotice.onLive(context, it)
+                // Whether a charge is finished depends on the limit.
+                if (st.complete) ChargeNotice.onLive(context, it)
             }
-        }
+        } }
     }
     LaunchedEffect(m) {
         SyncState.state.collect { st -> m.onSyncState(st) }

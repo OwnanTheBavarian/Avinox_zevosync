@@ -97,11 +97,6 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("sync", false) == true) {
             lifecycleScope.launch { Syncer.run(this@MainActivity) }
         }
-        // Debug builds: `--ez bleprobe true` runs the bike Bluetooth test
-        // (results in logcat, tag AvinoxBle).
-        if (BuildConfig.DEBUG && intent?.getBooleanExtra("bleprobe", false) == true) {
-            lifecycleScope.launch { BikeBle.probe(this@MainActivity) }
-        }
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("blelive", false) == true) {
             lifecycleScope.launch {
                 val l = BikeBle.live(this@MainActivity)
@@ -140,11 +135,6 @@ class MainActivity : ComponentActivity() {
         // `--ez demoLive true`: the live ride view with made-up values.
         if (BuildConfig.DEBUG && intent?.hasExtra("demoLive") == true) {
             LiveRide.demo = intent.getBooleanExtra("demoLive", false)
-        }
-        // `--ei bledownload N` downloads the N newest rides (stage 2 test).
-        val n = intent?.getIntExtra("bledownload", 0) ?: 0
-        if (BuildConfig.DEBUG && n > 0) {
-            lifecycleScope.launch { BikeBle.downloadNewest(this@MainActivity, n) }
         }
     }
 }
@@ -188,6 +178,7 @@ private fun AppNav(openRide: Int? = null, onOpened: () -> Unit = {}) {
             when {
                 top == "suspension" -> SuspensionScreen(onBack = pop)
                 top == "live" -> LiveRideScreen(onBack = pop)
+                top == "bikedata" -> BikeDataScreen(onBack = pop)
                 top.startsWith("ride:") -> Box(Modifier.fillMaxSize().background(c.app).systemBarsPadding()) {
                     RideScreen(top.removePrefix("ride:").toInt(), onBack = pop)
                 }
@@ -244,7 +235,7 @@ private fun AppNav(openRide: Int? = null, onOpened: () -> Unit = {}) {
                     )
                 }
                 Tab.RIDES -> Box(Modifier.fillMaxSize().statusBarsPadding()) { RidesScreen(m, onRide = { push("ride:$it") }) }
-                Tab.BIKE -> Box(Modifier.fillMaxSize().statusBarsPadding()) { BikeScreen(m, onLive = { push("live") }, onSuspension = { push("suspension") }) }
+                Tab.BIKE -> Box(Modifier.fillMaxSize().statusBarsPadding()) { BikeScreen(m, onLive = { push("live") }, onSuspension = { push("suspension") }, onBikeData = { push("bikedata") }) }
                 Tab.SETTINGS -> Box(Modifier.fillMaxSize()) { SettingsScreen() }
             }
         }

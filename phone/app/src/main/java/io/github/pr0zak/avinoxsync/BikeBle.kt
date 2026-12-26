@@ -26,9 +26,6 @@ import java.util.UUID
  * characteristic of service FFF0 (docs/FINDINGS.md §1). It mostly reads. What it
  * changes on the bike: power, the max charge limit, and the live ride data
  * setting while [liveRide] runs.
- *
- * Stage 1: [probe] reads the stored ride range (57/13) and the newest
- * ride's summary (57/14 sub 00), and reports what happened step by step.
  */
 object BikeBle {
     private const val TAG = "AvinoxBle"
@@ -149,6 +146,13 @@ object BikeBle {
     // instead of reporting its cached value until the next 5-minute read.
     @Volatile private var confirmedLimit: Int? = null
 
+    // Both change slowly: the last ones read are shown with the first status push of a
+    // new connection, until they have been read again.
+    /** The address of the bike that [knownLimit] and [knownOdometer] belong to. */
+    @Volatile private var knownFor: String? = null
+    @Volatile private var knownLimit: Int? = null
+    @Volatile private var knownOdometer: Long? = null
+
     fun disconnect() {
         val toClose = synchronized(sessionLock) {
             disconnectGen++
@@ -182,7 +186,7 @@ object BikeBle {
 
     data class Frame(val src: Int, val dst: Int, val seq: Int, val type: Int, val set: Int, val id: Int, val payload: ByteArray)
 
-    data class Probe(val ok: Boolean, val log: List<String>, val firstRide: Long? = null, val lastRide: Long? = null)
+    data class Probe(val ok: Boolean, val log: List<String>)
 
     // ---------- DUML ----------
     private val T8 = table(0x8C)
@@ -320,6 +324,7 @@ object BikeBle {
                     }
                 }
                 if (it.src == BIKE && it.set == 0x57 && it.id == 0x0b) chargeW = parseChargeW(it.payload)
+                Unknowns.onFrame(it)
                 frames.trySend(it)
             }
         }
@@ -550,49 +555,6 @@ object BikeBle {
         val data = out.toByteArray().copyOf(size)
         val ok = java.security.MessageDigest.getInstance("MD5").digest(data).contentEquals(md5)
         return Download(ride, name, data, ok, System.currentTimeMillis() - t0)
-    }
-
-    /**
-     * Stage 2: downloads the [count] newest rides from the bike into
-     * files/bike_rides/ and checks each against the MD5 the bike sends.
-     * The rides are not saved to the store.
-     */
-    suspend fun downloadNewest(context: Context, count: Int = 2): Probe {
-        val log = mutableListOf<String>()
-        val say = { m: String -> log += m; AppLog.i(TAG, m); Unit }
-        val bike = bondedBike(context) ?: run {
-            say("No paired bike")
-            return Probe(false, log)
-        }
-        val dir = java.io.File(context.filesDir, "bike_rides").apply { mkdirs() }
-        val (s, shared) = takeSession(context, bike) ?: run {
-            say("The bike is busy or not nearby.")
-            return Probe(false, log)
-        }
-        var allOk = true
-        return try {
-            if (shared) { waitForWatcher(s); s.drain() }
-            val p = s.request(0x57, 0x13, byteArrayOf(0x00)).payload
-            if (p.size < 9 || p[0].toInt() != 0) error("Ride range reply: ${hex(p)}")
-            val first = u32(p, 1)
-            val last = u32(p, 5)
-            say("Rides on the bike: $first … $last")
-            for (ride in last downTo maxOf(first, last - count + 1)) {
-                val d = withTimeout(DOWNLOAD_LIMIT_MS) { download(s, ride, say) }
-                java.io.File(dir, d.name).writeBytes(d.data)
-                val kbps = if (d.ms > 0) d.data.size * 1000L / d.ms / 1024 else 0
-                say("Ride $ride: ${"%,d".format(d.data.size)} bytes in ${"%.1f".format(d.ms / 1000.0)} s " +
-                    "($kbps KB/s), MD5 ${if (d.md5Ok) "matches the bike's" else "DOES NOT MATCH"}")
-                allOk = allOk && d.md5Ok
-            }
-            Probe(allOk, log, first, last)
-        } catch (e: Exception) {
-            say("Stopped: ${e.message}")
-            Probe(false, log)
-        } finally {
-            releaseSession(s)
-            say("Disconnected.")
-        }
     }
 
     data class FetchResult(
@@ -986,7 +948,12 @@ object BikeBle {
     }
 
     enum class Reach { ON, OFF, AWAY }
-    data class State(val reach: Reach, val live: Live?)
+    data class State(
+        val reach: Reach,
+        val live: Live?,
+        /** False for the first reading of a connection: its charge limit and odometer are from before, or missing. */
+        val complete: Boolean = true,
+    )
 
     /**
      * Whether the bike is on, off (its Bluetooth part answers, the drive unit
@@ -1076,9 +1043,12 @@ object BikeBle {
                 continue
             }
             try {
-                var limit: Int? = null
+                if (knownFor != bike.address) { knownLimit = null; knownOdometer = null; knownFor = bike.address }
+                var limit = knownLimit
+                // An old limit is shown until the bike gives it again, but says nothing about a finished charge.
+                var limitIsOld = limit != null
                 var limitAt = 0L
-                var odometer: Long? = null
+                var odometer = knownOdometer
                 var odometerAt = 0L
                 // With the bike off its always-on part (0x27) still sends a
                 // heartbeat every second, so go by the time since the last
@@ -1103,27 +1073,35 @@ object BikeBle {
                         }
                         if (f == null || f.src != BIKE || f.set != 0x57 || f.id != 0x09) continue
                         lastStatus = System.currentTimeMillis()
+                        val live = parseLive(f.payload)
+                        fun report(l: Live, complete: Boolean = true) = onState(State(Reach.ON, l.copy(
+                            chargeLimit = limit, chargeW = if (l.charging) s.chargeW else null, odometerM = odometer,
+                        ), complete))
+                        // The first reading shows at once; the requests below can take seconds.
+                        if (live != null && limitAt == 0L) report(live, complete = false)
                         // A live ride view that lost its connection left the bike's setting on.
                         if (System.currentTimeMillis() >= restoreAt) {
                             restoreAt = System.currentTimeMillis() + 15_000     // until it worked, but not on every push
                             restoreLiveData(context, s)
                         }
-                        val live = parseLive(f.payload) ?: continue
+                        if (live == null) continue
                         // Debug builds: the status bytes after the GPS position, to map new fields.
                         if (BuildConfig.DEBUG) Log.d(TAG, "live18+ " + hex(f.payload.copyOfRange(18, f.payload.size), 64))
-                        confirmedLimit?.let { limit = it; limitAt = System.currentTimeMillis(); confirmedLimit = null }
+                        confirmedLimit?.let { limit = it; limitAt = System.currentTimeMillis(); confirmedLimit = null; knownLimit = it; limitIsOld = false }
                         // Charge limit changes rarely: re-read it every 5 minutes.
                         if (System.currentTimeMillis() - limitAt > 300_000) {
-                            limit = readChargeLimit(s, attempts = 1) ?: limit
-                            limitAt = System.currentTimeMillis()
+                            val read = readChargeLimit(s, attempts = 1)
+                            if (read != null) { limit = read; limitIsOld = false }
+                            knownLimit = limit
+                            // An old one is asked for again after 30 seconds.
+                            limitAt = System.currentTimeMillis() - if (limitIsOld) 270_000 else 0
                         }
                         if (System.currentTimeMillis() - odometerAt > 30_000) {
                             odometer = readOdometer(s) ?: odometer
+                            knownOdometer = odometer
                             odometerAt = System.currentTimeMillis()
                         }
-                        onState(State(Reach.ON, live.copy(
-                            chargeLimit = limit, chargeW = if (live.charging) s.chargeW else null, odometerM = odometer,
-                        )))
+                        report(live, complete = !limitIsOld)
                     } finally {
                         synchronized(sessionLock) { if (watcherOn === s) watcherOn = null }
                     }
@@ -1317,41 +1295,6 @@ object BikeBle {
             null
         } finally {
             s.close()
-        }
-    }
-
-    suspend fun probe(context: Context): Probe {
-        val log = mutableListOf<String>()
-        val say = { s: String -> log += s; AppLog.i(TAG, s); Unit }
-        val bike = bondedBike(context) ?: run {
-            say("No paired bike")
-            return Probe(false, log)
-        }
-        val (s, shared) = takeSession(context, bike) ?: run {
-            say("The bike is busy or not nearby.")
-            return Probe(false, log)
-        }
-        return try {
-            if (shared) { waitForWatcher(s); s.drain() }
-            val range = s.request(0x57, 0x13, byteArrayOf(0x00))
-            val p = range.payload
-            if (p.size < 9 || p[0].toInt() != 0) error("Ride range reply: ${hex(p)}")
-            val first = u32(p, 1)
-            val last = u32(p, 5)
-            say("Rides stored on the bike: $first … $last (reply ${hex(p)})")
-            val sum = s.request(0x57, 0x14, byteArrayOf(0x00) + le32(last)).payload
-            if (sum.isNotEmpty() && sum[0].toInt() == 0 && sum.size >= 9) {
-                say("Ride $last: ${Units.dateTime(u32(sum, 1) * 1000)} → ${Units.time(u32(sum, 5) * 1000)} (${sum.size} bytes)")
-            } else {
-                say("Ride $last summary: ${hex(sum)}")
-            }
-            Probe(true, log, first, last)
-        } catch (e: Exception) {
-            say("Stopped: ${e.message}")
-            Probe(false, log)
-        } finally {
-            releaseSession(s)
-            say("Disconnected.")
         }
     }
 }

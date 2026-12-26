@@ -1,9 +1,8 @@
-# Troubleshooting, Bluetooth tests and other bikes
+# Troubleshooting and other bikes
 
 ZevoSync is tested on one bike: an Amflow PL Carbon Pro with a DJI Avinox
-drive unit, on Android 17. This page covers the usual problems, the
-Bluetooth tests built into the app, and what to collect when a bike behaves
-differently.
+drive unit, on Android 17. This page covers the usual problems and what to
+collect when a bike behaves differently.
 
 ## Sync status messages
 
@@ -43,48 +42,21 @@ app moves it back to the normal schedule.
 - **Check for updates finds nothing.** Updates come from this repository's
   GitHub releases.
 
-## Bluetooth tests in the app
-
-Settings → Diagnostics → **Bike tests** talk to the bike without saving or
-sending anything. Bike on, Avinox Ride closed.
-
-- **Read ride list**: connects, lists the Bluetooth service, and reads the
-  range of rides stored on the bike and the newest ride's times. Expected
-  output on the tested bike:
-
-  ```
-  Connecting to AVINOX ……
-  Connected.
-  MTU <n>.
-  Service FFF0: fff3#…(p=…), fff4#…(p=…), fff5#…(p=…)
-  Notifications on.
-  Rides stored on the bike: 1000 … 1077 (reply …)
-  Ride 1077: <start> → <end> (130 bytes)
-  Disconnected.
-  ```
-
-  `p=` is the characteristic's Bluetooth property flags (16 = notify,
-  12 = write and write without response).
-
-- **Download 2 newest**: downloads the two newest rides and reports their
-  size and download time. The files are kept in the app's own storage for
-  inspection; they are not added to the ride list.
-
-If either test stops early, the last line it printed shows where.
-
 ## Reporting a problem
 
 Settings → Diagnostics → **Share log** shows a copy of the app's log with the
-bike serial, Bluetooth details, addresses, positions and dates removed. Upload
-it as a secret gist (signed in to GitHub) or send it as a file, and open an
-issue on this repository with:
+bike serial, Bluetooth details, addresses, positions and dates removed. Save it
+as a file, copy it as text or share it, and open an issue on this repository
+with:
 
 - the bike make and model, and the drive unit if known;
 - the Avinox Ride app version and the bike's firmware version (both in
   Avinox Ride);
 - the phone model and Android version;
-- the output of **Read ride list**;
-- the log link or file.
+- the log, taken after a sync with the bike on: it lists the connection, the
+  Bluetooth service and the rides stored on the bike;
+- for a bike other than the tested one, the debug report: turn on **Show debug
+  data** in Settings → Diagnostics, then Bike → **Debug data** → **Share report**.
 
 ## A different bike or drive unit
 

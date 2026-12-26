@@ -82,11 +82,12 @@ fun LiveRideScreen(onBack: () -> Unit) {
     val st by LiveRide.state.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        // Turning the phone rebuilds the screen; the connection stays up meanwhile.
-        fun leave() { if ((context as? Activity)?.isChangingConfigurations == true) LiveRide.stopSoon() else LiveRide.stop() }
+        // Turning the phone rebuilds the screen, and a quick look at another app comes back:
+        // the connection stays up for a moment in both cases.
+        fun leave() { if ((context as? Activity)?.isChangingConfigurations == true) LiveRide.stopSoon(context) else LiveRide.stop() }
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) LiveRide.start(context)
-            if (e == Lifecycle.Event.ON_PAUSE) leave()
+            if (e == Lifecycle.Event.ON_PAUSE) LiveRide.stopSoon(context)
         }
         lifecycle.addObserver(obs)
         view.keepScreenOn = true

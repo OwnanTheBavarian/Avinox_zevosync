@@ -25,19 +25,18 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,14 +57,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** Everything that isn't day-to-day: syncing, dashboard, backup, integrations, app version, diagnostics. */
@@ -517,7 +520,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
             // ---- app version and updates
             Section(Icons.Filled.SystemUpdate, "App") { AppUpdate(prefs) }
 
-            // ---- diagnostics: Bluetooth tests that don't upload
+            // ---- diagnostics: the app log and the Debug data page
             Diagnostics()
 
             Spacer(Modifier.height(16.dp))
@@ -534,7 +537,7 @@ private fun TestResult(o: ConnectionTest.Outcome) = Row(Modifier.padding(top = 6
 }
 
 @Composable
-private fun Section(icon: ImageVector, title: String, content: @Composable SectionScope.() -> Unit) {
+private fun Section(icon: ImageVector, title: String, action: @Composable () -> Unit = {}, content: @Composable SectionScope.() -> Unit) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -542,7 +545,8 @@ private fun Section(icon: ImageVector, title: String, content: @Composable Secti
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, null, Modifier.size(18.dp), tint = Avx.c.accent) }
             Spacer(Modifier.width(10.dp))
-            Text(title, style = AvxType.num(19, FontWeight.Bold), color = Avx.c.ink)
+            Text(title, style = AvxType.num(19, FontWeight.Bold), color = Avx.c.ink, modifier = Modifier.weight(1f))
+            action()
         }
         Spacer(Modifier.height(12.dp))
         SectionScope.content()
@@ -663,70 +667,75 @@ private fun AppUpdate(prefs: Prefs) {
 @Composable
 private fun Diagnostics() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var out by remember { mutableStateOf("") }
-    var action by remember { mutableStateOf(0) }    // 0 = ride list, 1 = download 2 newest
-    var shareOpen by remember { mutableStateOf(false) }
-    var githubSignedIn by remember { mutableStateOf(GistShare.signedIn(context)) }
-    val run = {
-        busy = true
-        out = "Working…"
-        scope.launch {
-            val r = if (action == 1) BikeBle.downloadNewest(context, 2) else BikeBle.probe(context)
-            out = r.log.joinToString("\n")
-            busy = false
+    var shareOpen by rememberSaveable { mutableStateOf(false) }
+    var cleared by remember { mutableStateOf(false) }
+    var infoOpen by remember { mutableStateOf(false) }
+    if (infoOpen) DiagnosticsInfo { infoOpen = false }
+    Section(Icons.Filled.Build, "Diagnostics", action = {
+        IconButton(onClick = { infoOpen = true }) { Icon(Icons.Outlined.Info, "About diagnostics", tint = Avx.c.ink2) }
+    }) {
+        Text("App log", style = MaterialTheme.typography.bodyLarge)
+        Text("What the app did: connections, syncs and errors.", style = MaterialTheme.typography.bodySmall, color = Avx.c.ink2)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(shape = AvxButtonShape, onClick = { cleared = false; shareOpen = true }) { Text("Share log") }
+            TextButton(onClick = { AppLog.clear(); cleared = true }) { Text("Clear log") }
         }
-        Unit
+        if (cleared) Hint("Log cleared.")
+        if (shareOpen) ShareLogDialog { shareOpen = false }
+        Divider()
+        ToggleRow("Show debug data", "Adds a Debug data page to the Bike tab, with the Bluetooth messages the bike sends.", BikeData.shown(context)) { BikeData.show(context, it) }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) run() else out = "Bluetooth permission needed."
-    }
-    val go = { a: Int ->
-        action = a
-        if (BikeBle.hasPermission(context)) run()
-        else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-    }
-    Panel {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Avx.c.panel2),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Build, null, Modifier.size(18.dp), tint = Avx.c.ink2) }
-            Spacer(Modifier.width(10.dp))
-            Text("Diagnostics", style = AvxType.num(19, FontWeight.Bold), color = Avx.c.ink, modifier = Modifier.weight(1f))
-            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Collapse" else "Expand")
+}
+
+/** What the log and the debug report hold, what they leave out, and when to share them. */
+@Composable
+private fun DiagnosticsInfo(onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text("About diagnostics") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            InfoPart(
+                "App log", "A record of what the app did.",
+                included = "App and Android version, phone model, number of rides, connections, sync results and errors.",
+                leftOut = "Bike serial number, locations, dates, addresses, passwords and keys.",
+                shareWhen = "A sync fails, the bike does not connect, or the app crashes.",
+            )
+            Divider()
+            InfoPart(
+                "Debug data", "The values in the bike's Bluetooth messages.",
+                included = "Battery, range, ride and sensor values, app and Android version, and the bike model, if entered.",
+                leftOut = "Bike serial number, locations and raw data.",
+                shareWhen = "A value in the app is missing or looks wrong.",
+            )
+            Divider()
+            Text("Neither is sent automatically. To send one to the developer, add it to an issue on ZevoSync's GitHub page. Issues are public.",
+                fontSize = 13.sp, color = Avx.c.ink2)
         }
-        if (open) {
-            Text("App log", style = MaterialTheme.typography.labelLarge, color = Avx.c.ink2)
-            Hint("Shared copies leave out the serial, addresses and positions.")
-            Spacer(Modifier.height(8.dp))
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(shape = AvxButtonShape, onClick = { shareOpen = true }) { Text("Share log") }
-                TextButton(onClick = { AppLog.clear(); out = "Log cleared." }) { Text("Clear log") }
-                if (githubSignedIn) TextButton(onClick = { GistShare.signOut(context); githubSignedIn = false; out = "Signed out of GitHub." }) { Text("Sign out of GitHub") }
-            }
-            if (shareOpen) ShareLogDialog { shareOpen = false; githubSignedIn = GistShare.signedIn(context) }
-            Spacer(Modifier.height(14.dp))
-            Text("Bike tests", style = MaterialTheme.typography.labelLarge, color = Avx.c.ink2)
-            Hint("Bike on, Avinox Ride closed.")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(shape = AvxButtonShape, enabled = !busy, onClick = { go(0) }) { Text("Read ride list") }
-                OutlinedButton(shape = AvxButtonShape, enabled = !busy, onClick = { go(1) }) { Text("Download 2 newest") }
-            }
-            if (out.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    out, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
-                )
-            }
-        }
+    },
+    confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+)
+
+@Composable
+private fun InfoPart(title: String, what: String, included: String, leftOut: String, shareWhen: String) {
+    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Avx.c.ink)
+    Text(what, fontSize = 13.sp, color = Avx.c.ink2)
+    InfoLine("Included", included)
+    InfoLine("Left out", leftOut, warn = true)
+    InfoLine("Share it when", shareWhen)
+}
+
+/** [warn]: amber with an icon, so that what is left out stands out. */
+@Composable
+private fun InfoLine(name: String, text: String, warn: Boolean = false) {
+    val c = Avx.c
+    // The theme's amber is too pale for text on a light background.
+    val amber = if (c.app.luminance() > 0.5f) Color(0xFF8A5A00) else c.warn
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (warn) Icon(Icons.Filled.VisibilityOff, null, Modifier.padding(end = 5.dp).size(15.dp), tint = amber)
+        Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (warn) amber else c.accent)
     }
+    Text(text, fontSize = 13.sp, fontWeight = if (warn) FontWeight.SemiBold else null, color = if (warn) amber else c.ink)
 }
 
 /** Puts [text] on the clipboard; [sensitive] keeps Android from showing it in the copy preview. */

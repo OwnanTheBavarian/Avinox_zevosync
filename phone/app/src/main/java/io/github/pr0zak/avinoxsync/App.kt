@@ -11,6 +11,7 @@ class App : Application() {
         Units.metric = Prefs(this).metric
         ThemeMode.choice = Prefs(this).theme
         AppLog.init(this)
+        SecretStore(this).dropGitHubSignIn()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching { AppLog.crash(t.name, e) }

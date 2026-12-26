@@ -43,13 +43,15 @@ class BikeLiveTest {
     private fun bytes(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     @Test fun battery_range_and_heart_rate_monitor() {
-        val p = ByteArray(18) + bytes("00000000000000320002001e1e7c006200510040004800390062004d00326d8041cdcc5c41633b010000000001011a00")
+        val p = ByteArray(66)
+        p[25] = 0x32; p[55] = 97; p[64] = 12
+        listOf(100, 60, 80, 48, 70, 42, 90, 54).forEachIndexed { i, v -> p[31 + i * 2] = v.toByte() }
         val live = BikeBle.parseLive(p)!!
-        assertEquals(99, live.batteryHealth)
-        assertEquals(26, live.chargeCycles)
+        assertEquals(97, live.batteryHealth)
+        assertEquals(12, live.chargeCycles)
         assertEquals(true, live.heartRateMonitor)
         assertEquals(
-            listOf(BikeBle.Range("Eco", 98, 124), BikeBle.Range("Trail", 64, 81), BikeBle.Range("Turbo", 57, 72), BikeBle.Range("Auto", 77, 98)),
+            listOf(BikeBle.Range("Eco", 60, 100), BikeBle.Range("Trail", 48, 80), BikeBle.Range("Turbo", 42, 70), BikeBle.Range("Auto", 54, 90)),
             live.ranges,
         )
         p[25] = 0x22

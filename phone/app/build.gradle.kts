@@ -20,9 +20,6 @@ android {
         val ver = rootProject.file("VERSION").readText().trim()
         val (maj, min, pat) = ver.split(".").map { it.toInt() }
         versionName = ver
-        // GitHub OAuth App (Device Flow) for "Share log" → secret gist. A client
-        // ID is public by design; there is no client secret in the app.
-        buildConfigField("String", "GITHUB_CLIENT_ID", "\"Ov23li2Cs0SzIMyc6v0X\"")
         versionCode = maj * 10000 + min * 100 + pat
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

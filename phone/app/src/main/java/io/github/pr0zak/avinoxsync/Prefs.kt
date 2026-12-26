@@ -13,6 +13,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("hr_max", 0)
         set(v) = sp.edit().putInt("hr_max", v).apply()
 
+    /** Settings → Diagnostics → Show debug data: the page is shown on the Bike tab. */
+    var bikeData: Boolean
+        get() = sp.getBoolean("bike_data", false)
+        set(v) = sp.edit().putBoolean("bike_data", v).apply()
+
+    /** The bike model the rider typed for the report. */
+    var bikeDataModel: String
+        get() = sp.getString("bike_data_model", "") ?: ""
+        set(v) = sp.edit().putString("bike_data_model", v).apply()
+
     /** True once the app has asked for the notification permission (asked once only). */
     var askedNotifications: Boolean
         get() = sp.getBoolean("asked_notifications", false)

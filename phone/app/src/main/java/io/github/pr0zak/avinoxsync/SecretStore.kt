@@ -44,6 +44,9 @@ class SecretStore(context: Context) {
         sp.edit().putString(name, Base64.encodeToString(out, Base64.NO_WRAP)).commit()
     }
 
+    /** Removes the GitHub sign-in that versions before 0.24 kept for uploading the log. */
+    fun dropGitHubSignIn() { if (sp.contains("github_token")) sp.edit().remove("github_token").apply() }
+
     private fun encrypt(value: String): ByteArray {
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.ENCRYPT_MODE, key())
@@ -82,7 +85,6 @@ class SecretStore(context: Context) {
         const val HEALTH_TOKEN = "health_token"
         /** Names before app 0.14, moved on first read. */
         private val OLD_NAMES = mapOf(HEALTH_TOKEN to "myvitals_token")
-        const val GITHUB_TOKEN = "github_token"
         const val DASHBOARD_PASSCODE = "dashboard_passcode"
     }
 }

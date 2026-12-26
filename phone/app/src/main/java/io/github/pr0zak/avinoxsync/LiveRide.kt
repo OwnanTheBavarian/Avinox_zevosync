@@ -128,7 +128,6 @@ object LiveRide {
     val trace: StateFlow<List<PowerPoint>> = _trace
 
     @Volatile private var job: Job? = null
-    private var lateStop: Job? = null
 
     /** Held by a run until the bike's setting is back, so the next run cannot start before that. */
     private val running = Mutex()
@@ -141,7 +140,7 @@ object LiveRide {
 
     /** Goes on with the run in progress, or starts one. */
     @Synchronized fun start(context: Context) {
-        lateStop?.cancel()
+        Leaving.cancel("live")
         if (job?.isActive == true) return
         val app = context.applicationContext
         _state.value = State()
@@ -163,22 +162,28 @@ object LiveRide {
     }
 
     @Synchronized fun stop() {
-        lateStop?.cancel()
+        Leaving.cancel("live")
         job?.cancel()
         _state.value = State()
     }
 
-    /** The phone is being turned: the screen is back in a moment, and stops as usual if it is not. */
-    @Synchronized fun stopSoon() {
-        lateStop?.cancel()
-        lateinit var mine: Job
-        mine = scope.launch(start = CoroutineStart.LAZY) { delay(5_000); stopIfStill(mine) }
-        lateStop = mine
-        mine.start()
-    }
+    /** Returns when a stopped run has put the bike's setting back and closed its connection. */
+    suspend fun awaitStopped() { job?.takeIf { it.isCancelled }?.join() }
 
-    /** [start] may have cancelled the timer at the moment it ran out. */
-    @Synchronized private fun stopIfStill(timer: Job) { if (lateStop === timer && timer.isActive) stop() }
+    /** The phone is being turned or another app is in front: goes on if the screen is back in a moment, stops if not. */
+    fun stopSoon(context: Context) = Leaving.later(context, "live") { stop() }
+
+    /** Made-up messages for the Debug data page. */
+    private fun demoFrames(i: Int) {
+        fun frame(set: Int, id: Int, p: ByteArray) = Unknowns.onFrame(BikeBle.Frame(5, 2, 0, 0, set, id, p))
+        if (i % 5 == 0) {
+            val p = ByteArray(66)
+            listOf(100, 60, 80, 48, 70, 42, 90, 54).forEachIndexed { n, v -> p[31 + n * 2] = v.toByte() }
+            p[25] = 0x10; p[55] = 98; p[56] = (55 + i % 7).toByte(); p[64] = 31
+            frame(0x57, 0x09, p)
+            frame(0x57, 0x01, ByteArray(1))
+        }
+    }
 
     /** A minute and a half of rolling trail, repeated: climbs, shifts and a burst in Turbo. */
     private suspend fun demoRun(report: (State) -> Unit) {
@@ -198,6 +203,7 @@ object LiveRide {
                 gear = ((if (turbo) 9 else 8) - 2 * hill).toInt(),
             )
             report(State(Link.ON, smooth.add((t * 1000).toLong(), m), (78 - t).toInt().coerceAtLeast(12)))
+            demoFrames(i)
             i++
             delay(200)
         }

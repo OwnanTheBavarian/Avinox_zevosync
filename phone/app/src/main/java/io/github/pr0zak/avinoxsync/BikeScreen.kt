@@ -5,7 +5,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -49,157 +47,127 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** Bike: the live ride view, odometer and identity, the suspension at a glance, and power behind a press-and-hold. */
+/** Bike: a drawing of the bike with its battery level in the frame, the odometer and battery health, live ride and power, range by mode, and the setup. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BikeScreen(m: BikeModel, onLive: () -> Unit, onSuspension: () -> Unit) {
+fun BikeScreen(m: BikeModel, onLive: () -> Unit, onSuspension: () -> Unit, onBikeData: () -> Unit) {
     val c = Avx.c
     val context = LocalContext.current
+    val side = Modifier.padding(horizontal = 16.dp)
     PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.fillMaxSize()) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            AppHead("Bike") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DisplayToggles()
-                BikeStatus(m)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                AppHead("Bike") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DisplayToggles()
+                        BikeStatus(m)
+                    }
+                }
             }
-        }
-
-            LiveRideCard(bikeOn = m.reach == BikeBle.Reach.ON || (BuildConfig.DEBUG && LiveRide.demo), m.busy, onLive)
+            // Until the first new reading, the one from before the screen left.
+            val live = m.live ?: m.held
+            BikeFigure(m.battery(), live, updating = m.held != null)
 
             val latest = m.latest
-            val last = latest?.optJSONObject("last_ride")
-            Panel {
-                Lbl("Drive unit odometer")
-                // From the bike while it is on; from the last ride otherwise.
-                val odo = m.live?.odometerM?.let { it / 1000.0 } ?: latest?.doubleOrNull("odometer_km")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(odo?.let { "%,.1f".format(Units.dist(it)) } ?: "—", style = AvxType.num(44, FontWeight.Bold), color = c.ink)
-                    Text(" ${Units.distUnit}", fontSize = 15.sp, color = c.ink2, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                Spacer(Modifier.height(6.dp))
-                val name = runCatching { BikeBle.bondedBike(context)?.name }.getOrNull()
-                val rows = buildList<Triple<String, String, Color?>> {
-                    latest?.optString("serial")?.takeIf { it.isNotBlank() }?.let { add(Triple("Serial", it, null)) }
-                    add(Triple("Paired as", name ?: "No paired bike", null))
-                    last?.intOrNull("battery_end")?.let { add(Triple("Battery at last ride end", "$it%", if (it <= 20) c.crit else null)) }
-                    m.live?.let { add(Triple("Battery now", "${it.batteryPct}%", c.accent)) }
-                    m.live?.heartRateMonitor?.let { add(Triple("Heart rate monitor", if (it) "Connected" else "Not connected", null)) }
-                    m.rides?.let { add(Triple("Rides stored", "${it.size}", null)) }
-                }
-                rows.forEachIndexed { i, (k, v, col) ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(k, fontSize = 13.sp, color = c.ink2, modifier = Modifier.weight(1f))
-                        Text(v, style = AvxType.num(15), color = col ?: c.ink)
-                    }
-                }
+            // From the bike while it is on; from the last ride otherwise.
+            val odo = live?.odometerM?.let { it / 1000.0 } ?: latest?.doubleOrNull("odometer_km")
+            Row(side.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Fact(odo?.let { "%,.1f".format(Units.dist(it)) } ?: "—", Units.distUnit, "Odometer", 42)
+                live?.batteryHealth?.let { Fact("$it", "%", "Battery health", 30) }
+                live?.chargeCycles?.let { Fact("$it", null, "Charge cycles", 30) }
             }
 
-            m.live?.let { BatteryCard(it) }
+            Row(side.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiveRideButton(on = m.busy == null && (m.reach == BikeBle.Reach.ON || (BuildConfig.DEBUG && LiveRide.demo)), onLive, Modifier.weight(1f))
+                HoldPower(m, Modifier.weight(1f))
+            }
 
-            SuspensionCard(m.suspension, onSuspension)
+            if (live != null && live.ranges.isNotEmpty()) RangeByMode(live.ranges, side.padding(top = 20.dp))
 
-            HoldPower(m)
-            Spacer(Modifier.height(12.dp))
+            Column(side.padding(top = 18.dp)) {
+                if (BikeData.shown(context)) {
+                    val on = (m.reach == BikeBle.Reach.ON || (BuildConfig.DEBUG && LiveRide.demo)) && m.busy == null
+                    InfoRow("Debug data", if (on) "" else "Bike not on", onClick = if (on) onBikeData else null)
+                }
+                val s = m.suspension
+                InfoRow("Suspension setup", when {
+                    s == null -> "Not set up"
+                    s.profile == null -> "Custom"
+                    s.changes == 0 -> s.profile
+                    else -> "${s.profile}, ${s.changes} changed"
+                }, onClick = onSuspension)
+                if (s != null) {
+                    InfoRow("Rider and wheels", "${Units.weight(s.weightLbs)} ${Units.weightUnit}, ${s.wheel}")
+                }
+                live?.heartRateMonitor?.let { InfoRow("Heart rate monitor", if (it) "Connected" else "Not connected") }
+                live?.chargeLimit?.let { InfoRow("Max charge", "$it%") }
+                m.rides?.let { InfoRow("Rides stored", "${it.size}") }
+                InfoRow("Paired as", runCatching { BikeBle.bondedBike(context)?.name }.getOrNull() ?: "No paired bike")
+                latest?.optString("serial")?.takeIf { it.isNotBlank() }?.let { InfoRow("Serial", it) }
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-/** Battery health and charge cycles, and the bike's own range estimate in each assist mode. Only while the bike is on. */
+/** A large number with its name under it. */
 @Composable
-private fun BatteryCard(l: BikeBle.Live) {
-    val c = Avx.c
-    if (l.batteryHealth == null && l.ranges.isEmpty()) return
-    Panel {
-        if (l.batteryHealth != null) {
-            Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Lbl("Battery health")
-                    Num("${l.batteryHealth}", 28, unit = "%")
-                }
-                if (l.chargeCycles != null) Column(Modifier.weight(1f)) {
-                    Lbl("Charge cycles")
-                    Num("${l.chargeCycles}", 28)
-                }
-            }
-        }
-        if (l.ranges.isNotEmpty()) {
-            if (l.batteryHealth != null) Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(c.line))
-            Lbl("Range estimate from the bike")
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                l.ranges.forEach { r ->
-                    Column(Modifier.weight(1f)) {
-                        Text(r.mode, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AssistColors.of(r.mode))
-                        Num("%.0f".format(Units.dist(r.nowKm.toDouble())), 24, unit = Units.distUnit)
-                        Text("Full: %.0f".format(Units.dist(r.fullKm.toDouble())), fontSize = 11.5.sp, color = c.ink2)
-                    }
-                }
-            }
-        }
+private fun Fact(value: String, unit: String?, name: String, size: Int) {
+    Column {
+        Num(value, size, unit = unit, weight = FontWeight.Bold, onBaseline = true)
+        Text(name, fontSize = 13.sp, color = Avx.c.ink2, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
-/** Opens the live ride view. Always listed; it opens only while the bike is on and not used by a sync or command. */
+/** One line of the list: name left, value right, over a hairline. */
 @Composable
-private fun LiveRideCard(bikeOn: Boolean, busy: String?, onOpen: () -> Unit) {
+private fun InfoRow(name: String, value: String, onClick: (() -> Unit)? = null) {
     val c = Avx.c
-    val on = bikeOn && busy == null
-    Panel(Modifier.clickable(enabled = on, onClickLabel = "Open live ride", onClick = onOpen)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Live ride", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (on) c.ink else c.mute)
-                Text(if (on) "Speed, gear, battery and power" else if (busy != null) "Busy · $busy" else "Available while the bike is on", fontSize = 12.sp,
-                    color = if (on) c.ink2 else c.mute)
-            }
-            if (on) Text("Open →", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.accent)
-        }
-    }
-}
-
-@Composable
-private fun SuspensionCard(s: SuspensionSummary?, onOpen: () -> Unit) {
-    val c = Avx.c
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.panel).border(1.dp, c.line, RoundedCornerShape(18.dp))
-            .clickable(onClickLabel = "Open dial setup", onClick = onOpen).padding(14.dp),
+    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClickLabel = "Open $name", role = Role.Button, onClick = onClick) else Modifier)
+            .padding(vertical = if (onClick != null) 14.dp else 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Lbl("Suspension", Modifier.weight(1f))
-            when {
-                s == null -> Unit
-                s.profile == null -> Chip("Custom", c.ink2, c.panel2)
-                s.changes == 0 -> Chip("Matches", c.accent, c.accentSoft)
-                else -> Chip("${s.changes} changed", c.warn, c.warn.copy(alpha = 0.14f))
-            }
-        }
-        if (s != null) {
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                s.forkLscMax?.let { max ->
-                    AdjusterDial(s.forkLsc, max, DialHue.Black, Modifier.size(92.dp), numbers = false)
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column {
-                    Text(s.profile ?: "Custom setup", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-                    Text("${Units.weight(s.weightLbs)} ${Units.weightUnit} · ${s.style} · ${s.wheel}", fontSize = 12.sp, color = c.ink2)
-                    Spacer(Modifier.height(8.dp))
-                    Lbl("Fork ${s.forkLscName}")
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("${s.forkLsc}", style = AvxType.num(22), color = c.ink)
-                        Text(s.forkLscMax?.let { " of $it out" } ?: " out", fontSize = 13.sp, color = c.ink2, modifier = Modifier.padding(bottom = 3.dp))
-                    }
-                }
-            }
-        } else {
-            Text("No setup saved yet.", fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(top = 6.dp))
-        }
-        Text("Open dial setup →", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.accent, modifier = Modifier.padding(top = 8.dp))
+        Text(name, fontSize = 14.sp, color = c.ink2)
+        Text(value, style = AvxType.num(17), color = c.ink, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 12.dp))
+        if (onClick != null) Text("Open", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, modifier = Modifier.padding(start = 12.dp))
     }
+}
+
+/** The bike's own range estimate in each assist mode, with the charge it has now and with a full battery. */
+@Composable
+private fun RangeByMode(ranges: List<BikeBle.Range>, modifier: Modifier) {
+    val c = Avx.c
+    Column(modifier.fillMaxWidth()) {
+        Text("Range left, the bike's estimate", fontSize = 13.sp, color = c.ink2)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            ranges.forEach { r ->
+                Column(Modifier.weight(1f)) {
+                    Text(r.mode, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AssistColors.of(r.mode))
+                    Num("%.0f".format(Units.dist(r.nowKm.toDouble())), 26, unit = Units.distUnit, onBaseline = true)
+                    Text("%.0f when full".format(Units.dist(r.fullKm.toDouble())), fontSize = 11.5.sp, color = c.ink2, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Opens the live ride view; gray and off unless the bike is on and not used by a sync or command. */
+@Composable
+private fun LiveRideButton(on: Boolean, onOpen: () -> Unit, modifier: Modifier) {
+    val c = Avx.c
+    Box(
+        modifier.height(52.dp).clip(RoundedCornerShape(14.dp)).background(if (on) c.accent else c.panel2)
+            .clickable(enabled = on, onClickLabel = "Open live ride", role = Role.Button, onClick = onOpen),
+        contentAlignment = Alignment.Center,
+    ) { Text("Live ride", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (on) c.accentInk else c.mute) }
 }
 
 /**
@@ -207,12 +175,13 @@ private fun SuspensionCard(s: SuspensionSummary?, onOpen: () -> Unit) {
  * outline fills while held and the command goes out when it is full.
  */
 @Composable
-private fun HoldPower(m: BikeModel) {
+private fun HoldPower(m: BikeModel, modifier: Modifier = Modifier) {
     val c = Avx.c
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
-    val reach = m.reach
+    // The debug demo shows the bike as on.
+    val reach = if (BuildConfig.DEBUG && DemoFlags.discharging) BikeBle.Reach.ON else m.reach
     val powering = m.busy?.startsWith("Powering") == true
     val on = reach == BikeBle.Reach.ON
     val ready = m.busy == null && (reach == BikeBle.Reach.ON || reach == BikeBle.Reach.OFF)
@@ -221,8 +190,8 @@ private fun HoldPower(m: BikeModel) {
         m.busy != null -> "Busy · ${m.busy}"
         reach == null -> "Checking the bike…"
         reach == BikeBle.Reach.AWAY -> "Bike not nearby"
-        on -> "Hold to turn the bike off"
-        else -> "Hold to turn the bike on"
+        on -> "Hold to turn off"
+        else -> "Hold to turn on"
     }
     val col = if (on) c.warn else c.accent
     val fire = {
@@ -230,7 +199,7 @@ private fun HoldPower(m: BikeModel) {
         m.power(on = !on)
     }
     Box(
-        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp))
+        modifier.height(52.dp).clip(RoundedCornerShape(14.dp))
             .semantics { if (ready) onLongClick(label = text) { fire(); true } }
             .pointerInput(ready, on) {
                 if (!ready) return@pointerInput
@@ -263,7 +232,8 @@ private fun HoldPower(m: BikeModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.PowerSettingsNew, null, tint = if (ready) col else c.mute, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (ready) c.ink else c.mute, textAlign = TextAlign.Center)
+            Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (ready) c.ink else c.mute, textAlign = TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
