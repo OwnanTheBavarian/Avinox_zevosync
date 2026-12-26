@@ -330,7 +330,7 @@ object BikeBle {
         }
 
         suspend fun open() {
-            say("Connecting to ${device.name ?: device.address}…")
+            say("Connecting to the bike…")
             gatt = device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
             if (withTimeoutOrNull(15_000) { connected.await() } != true) error("Bike not nearby.")
             say("Connected.")
@@ -486,9 +486,9 @@ object BikeBle {
     ): Download {
         val t0 = System.currentTimeMillis()
         val sel = s.request(0x57, 0x14, byteArrayOf(0x01) + le32(ride)).payload
-        if (sel.isEmpty() || sel[0].toInt() != 0) error("Bike refused to select ride $ride: ${hex(sel)}")
+        if (sel.isEmpty() || sel[0].toInt() != 0) error("Bike refused to select ride $ride: ${hex(sel, 1)}")
         val open = s.request(0x00, 0x2a, SDCARD + byteArrayOf((1 + (Math.random() * 250).toInt()).toByte())).payload
-        if (open.isEmpty() || open[0].toInt() != 0) error("Bike refused to open ride $ride: ${hex(open)}")
+        if (open.isEmpty() || open[0].toInt() != 0) error("Bike refused to open ride $ride: ${hex(open, 1)}")
 
         val want = "ride_rec_$ride.proto"
         var size = -1
@@ -509,11 +509,11 @@ object BikeBle {
                     val n = p[5].toInt() and 0xFF
                     if (p.size < 6 + n) continue
                     val got = String(p, 6, n, Charsets.US_ASCII)
-                    if (got != want) throw WrongFile("Bike offered \"$got\" instead of $want (header ${hex(p, 32)})")
+                    if (got != want) throw WrongFile("The bike offered another file than $want ($n characters)")
                     size = u32(p, 1).toInt()
                     name = got
                     s.send(encode(f.seq, 0x00, 0x2a, byteArrayOf(0, 0, 1, 0x10, 0, 1, 1), type = ACK))
-                    say("Ride $ride: $name, ${"%,d".format(size)} bytes…")
+                    say("Ride $ride: ${"%,d".format(size)} bytes…")
                 }
                 0x04 -> {
                     if (size < 0 || p.size < 5) continue
@@ -650,7 +650,7 @@ object BikeBle {
                     return FetchResult(false, 0, emptyList(), "bike: off")
                 }
             }
-            if (p.size < 9 || p[0].toInt() != 0) error("ride range reply ${hex(p)}")
+            if (p.size < 9 || p[0].toInt() != 0) error("ride range reply ${hex(p, 1)}, ${p.size} bytes")
             val first = u32(p, 1)
             val last = u32(p, 5)
             // Before the download: the live ride messages share its connection.
@@ -777,7 +777,7 @@ object BikeBle {
             say("Drive unit awake.")
         }
         val r = s.request(0x57, 0x80, byteArrayOf(0x22, 0x01, 0x00)).payload
-        say(if (r.isNotEmpty() && r[0].toInt() == 0) "Power-on command sent." else "Power on answered ${hex(r)}.")
+        say(if (r.isNotEmpty() && r[0].toInt() == 0) "Power-on command sent." else "Power on answered ${hex(r, 1)}.")
         r.isNotEmpty() && r[0].toInt() == 0
     }
 
@@ -792,7 +792,7 @@ object BikeBle {
     suspend fun setChargeLimit(context: Context, pct: Int): Probe = withBike(context) { s, say ->
         require(pct in CHARGE_LIMITS) { "unsupported charge limit $pct" }
         val r = s.request(0x57, 0x06, byteArrayOf(0x26, 0x01, pct.toByte()), dst = 0x0b).payload
-        if (r.isEmpty() || r[0].toInt() != 0) { say("The bike refused: ${hex(r)}"); return@withBike false }
+        if (r.isEmpty() || r[0].toInt() != 0) { say("The bike refused: ${hex(r, 1)}"); return@withBike false }
         val back = s.request(0x57, 0x07, byteArrayOf(0x26), dst = 0x0b).payload
         val now = if (back.size >= 4 && back[0].toInt() == 0 && back[1].toInt() == 0x26) back[3].toInt() and 0xFF else null
         say(if (now == pct) "Max charge set to $pct%." else "Sent $pct%. The bike reports ${now ?: "—"}%.")

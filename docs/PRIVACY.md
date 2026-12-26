@@ -40,7 +40,7 @@ Only through features you turn on or start yourself:
 | Web dashboard | Your rides, to a browser on the same Wi-Fi, after it enters the passcode | Devices on your local network |
 | Ask AI with Claude | Your suspension setup and the riding conditions you describe | Anthropic, using your own API key ([their privacy policy](https://www.anthropic.com/legal/privacy)) |
 | Health server | Ride summaries and series | A server address you enter |
-| Share log | The app's log with the serial, addresses, positions, keys and dates removed; you see it first | Wherever you save, copy or share it |
+| Share log | The app's log with the serial, the bike's name, addresses, folder names, positions, keys and dates removed; you see it first | Wherever you save, copy or share it |
 | Share report (Debug data page) | The values the bike sends, without positions or the serial; you see it first | Wherever you save, copy or share it |
 | Update check (GitHub version only) | A request for the latest release | GitHub |
 

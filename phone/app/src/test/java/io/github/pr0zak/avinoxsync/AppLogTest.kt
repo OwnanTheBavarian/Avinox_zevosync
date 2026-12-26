@@ -45,10 +45,39 @@ class AppLogTest {
         assertTrue(out, out.contains("cloud_ride_rec_[serial]_1077.proto"))
     }
 
-    @Test fun times_become_relative_and_dates_go() {
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.ROOT)
-        val now = fmt.parse("2026-12-10 16:20:00.000")!!.time
-        val out = AppLog.relativeTimes("2026-12-10 14:06:55.120 I AvinoxSync: sync result: up to date\nplain line", now)
-        assertEquals("-2:13:04 I AvinoxSync: sync result: up to date\nplain line", out)
+    @Test fun times_count_within_a_session_and_the_gap_between_sessions_is_not_told() {
+        val out = AppLog.relativeTimes("2026-12-10 14:06:55.120 I A: one\nplain line\n2026-12-10 14:09:00.120 I A: two\n2026-12-12 07:30:00.000 I A: three")
+        assertEquals("-- new session --\n0:00:00 I A: one\nplain line\n0:02:05 I A: two\n-- new session --\n0:00:00 I A: three", out)
+    }
+
+    @Test fun removes_folder_addresses_hosts_dates_and_raw_data() {
+        val text = """
+            FileNotFoundException: content://com.google.android.apps.docs.storage/tree/acc%3D1%3Bdoc%3Dencoded%3DAbCd: gone
+            /storage/emulated/0/Jane Doe/My rides/a.zip: open failed: EACCES (Permission denied)
+            Unable to resolve host "jane.example.org": No address; Hostname rides.example.org not verified
+            failed to connect to jane.example.net/192.0.2.7 (port 443) from /198.51.100.4 (port 5555)
+            zevosync-backup-2026-12-10-161836.zip and 2026-12-11T08:15:00
+            header 636c6f75645f726964655f7265635f or 01 02 03 04 05 06 07 08 09, serial 12345678901234
+            ingest failed: cloud_ride_rec_ab-12cd_1077.proto at 37,83245
+        """.trimIndent()
+        val out = AppLog.redact(text, emptyList())
+        for (gone in listOf("content://", "acc%3D1", "Jane", "My rides", "example", "192.0.2.7", "198.51.100.4", "2026-12", "08:15",
+                "636c6f", "03 04 05", "12345678901234", "ab-12cd", "37,83245")) {
+            assertFalse("$gone in $out", out.contains(gone, ignoreCase = true))
+        }
+        assertTrue(out, out.contains("open failed: EACCES (Permission denied)"))
+        assertTrue(out, out.contains("cloud_ride_rec_[serial]_1077.proto"))
+    }
+
+    @Test fun ordinary_lines_stay_as_they_are() {
+        val text = """
+            I AvinoxBle: Service FFF0: fff3#14(p=16), fff4#17(p=16), fff5#15(p=12)
+            I AvinoxBle: bike rides 1000..1077, fetching [1076, 1077]
+            I AvinoxBle: Ride 1077: 1,234,567 bytes…
+            I AvinoxBle: ride 1077: 512 of 2048 chunks in 14 s
+            W ZevoSync: bike sync failed | IllegalStateException: No reply to 57/13
+                at io.github.pr0zak.avinoxsync.BikeBle.fetchMissing(BikeBle.kt:663)
+        """.trimIndent()
+        assertEquals(text, AppLog.redact(text, emptyList()))
     }
 }

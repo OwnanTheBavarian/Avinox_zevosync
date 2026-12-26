@@ -70,7 +70,7 @@ object AppLog {
 
     fun clear() = synchronized(this) { dir?.let { File(it, "app.log").delete() } }
 
-    /** The log with a short header, cleaned for sharing: times relative to now, private details removed. */
+    /** The log with a short header, cleaned for sharing: no dates, private details removed. */
     suspend fun report(context: Context): String {
         val prefs = Prefs(context)
         val secrets = SecretStore(context)
@@ -83,25 +83,45 @@ object AppLog {
             appendLine("Rides on the phone: ${runCatching { io.github.pr0zak.avinoxsync.store.LocalStore(context).count() }.getOrDefault(-1)}")
             appendLine("Health server set: ${if (prefs.healthUrl.isNotBlank()) "yes" else "no"}")
             appendLine("Last sync: ${prefs.lastResult.substringAfter(" — ")}")
-            appendLine("Times are before this report (h:mm:ss).")
+            appendLine("Times count from the start of each session (h:mm:ss).")
             appendLine("----")
         }
         val urls = listOf(prefs.healthUrl).filter { it.isNotBlank() }
         val exact = serials + urls + urls.mapNotNull { hostOf(it) } + listOf(
             secrets.get(SecretStore.ANTHROPIC_KEY).orEmpty(),
             secrets.get(SecretStore.HEALTH_TOKEN).orEmpty(),
+            // A bike can have a name of its owner's choice.
+            runCatching { BikeBle.bondedBike(context)?.name }.getOrNull().orEmpty(),
         )
-        return redact(header + relativeTimes(log, System.currentTimeMillis()), exact)
+        return redact(header + relativeTimes(log), exact)
     }
 
     private fun hostOf(url: String): String? = runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.length >= 4 }
 
-    /** "2026-12-10 16:18:36.192 I …" → "-1:02:05 I …" (time before [now]); no dates, so riding habits do not show. */
-    internal fun relativeTimes(log: String, now: Long): String = log.lineSequence().joinToString("\n") { line ->
-        val at = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).parse(line.take(23))?.time }.getOrNull()
-        if (at == null || line.length < 23) line else {
-            val d = ((now - at) / 1000).coerceAtLeast(0)
-            "-%d:%02d:%02d".format(Locale.ROOT, d / 3600, d / 60 % 60, d % 60) + line.substring(23)
+    /** A pause longer than this starts a new session in a shared log. */
+    private const val SESSION_GAP_MS = 30 * 60_000L
+
+    /**
+     * "2026-12-10 16:18:36.192 I …" → "0:02:05 I …", counted from the start of the session. Neither
+     * dates nor the time between sessions are kept: together with the time a public issue was opened
+     * they would show when the owner rides.
+     */
+    internal fun relativeTimes(log: String): String = buildString {
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+        var start = 0L
+        var last: Long? = null
+        for ((n, line) in log.lineSequence().withIndex()) {
+            if (n > 0) append('\n')
+            val at = if (line.length < 23) null else runCatching { fmt.parse(line.take(23))?.time }.getOrNull()
+            if (at == null) { append(line); continue }
+            val before = last
+            if (before == null || at - before !in 0..SESSION_GAP_MS) {
+                start = at
+                append("-- new session --\n")
+            }
+            last = at
+            val d = (at - start) / 1000
+            append("%d:%02d:%02d".format(Locale.ROOT, d / 3600, d / 60 % 60, d % 60)).append(line, 23, line.length)
         }
     }
 
@@ -109,13 +129,18 @@ object AppLog {
      * Removes: the given exact values (serials, server addresses and host
      * names, tokens, keys), anything shaped like a bike serial, Bluetooth
      * addresses and bike names, IP (v4 and v6), web and e-mail addresses,
-     * local host names, positions, and values after words like token, key,
-     * secret, password or cookie.
+     * local host names, any host named in a connection error, file and folder
+     * addresses, dates, long numbers and hex data, positions, and values after
+     * words like token, key, secret, password or cookie.
      */
     internal fun redact(text: String, exact: Collection<String>): String {
         var t = text
         for (s in exact.filter { it.length >= 4 }.toSet().sortedByDescending { it.length }) t = t.replace(s, "[removed]", ignoreCase = true)
-        t = t.replace(Regex("""(?i)\bhttps?://[^\s"']+"""), "[address]")
+        // Every kind of address: a content:// one can hold a cloud account or folder names.
+        t = t.replace(Regex("""(?i)\b[a-z][a-z0-9+.-]*://[^\s"']+"""), "[address]")
+        t = t.replace(Regex("""/(?:storage|sdcard|data|mnt)/[^"'\n:;,()]*"""), "[path]")
+        t = t.replace(Regex("""cloud_ride_rec_[^\s"']+?_(\d+)\.proto"""), "cloud_ride_rec_[serial]_$1.proto")
+        t = t.replace(Regex("""\b\d{4}-\d{2}-\d{2}(?:[T _-]\d{2}:?\d{2}(?::?\d{2})?(?:\.\d+)?)?"""), "[date]")
         t = t.replace(Regex("""[\w.+-]+@[\w-]+\.[\w.]+"""), "[email]")
         t = t.replace(Regex("""(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"""), "[bt-address]")
         t = t.replace(Regex("""(?i)\bAVINOX[\s_-]*(?=[0-9a-z_ -]*\d)[0-9a-z]+(?:[_ -][0-9a-z]+)*\b"""), "AVINOX [bike]")
@@ -130,7 +155,13 @@ object AppLog {
         t = t.replace(Regex("""(?i)(?<![\w:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{0,4}::(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})(?![\w:])"""), "[ip]")
         t = t.replace(Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b"""), "[ip]")
         t = t.replace(Regex("""(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:lan|local|home|internal|localdomain|home\.arpa)\b"""), "[host]")
-        t = t.replace(Regex("""-?\d{1,3}\.\d{3,}"""), "[pos]")
+        t = t.replace(Regex("""(?i)\b(host(?:name)?\s+["']?)[a-z0-9-]+(?:\.[a-z0-9-]+)+"""), "$1[host]")
+        t = t.replace(Regex("""[\w.-]+/\[ip]"""), "[host]/[ip]")
+        t = t.replace(Regex("""-?\d{1,3}(?:\.\d{3,}|,\d{4,})"""), "[pos]")
+        // Raw data and serial numbers of another shape.
+        t = t.replace(Regex("""(?i)\b[0-9a-f]{16,}\b"""), "[data]")
+        t = t.replace(Regex("""(?i)\b[0-9a-f]{2}(?: [0-9a-f]{2}){7,}\b"""), "[data]")
+        t = t.replace(Regex("""\b\d{10,}\b"""), "[number]")
         return t
     }
 
