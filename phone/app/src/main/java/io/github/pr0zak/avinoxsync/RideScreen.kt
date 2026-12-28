@@ -451,19 +451,23 @@ private fun RideProfile(
     val c = Avx.c
     val known = remember(p) { p.values.filterNotNull() }
     if (known.isEmpty()) return
-    // Speed, gear and drain are read against zero; elevation and heart rate against their own lowest.
-    val fromZero = mode == MapMode.SPEED || mode == MapMode.GEAR || mode == MapMode.DRAIN
-    val lo = if (fromZero) minOf(0f, known.min()) else known.min()
-    // A gear used too briefly to fill a step still belongs on the scale.
-    val top = if (mode == MapMode.GEAR) remember(d) { d.gear.filterNotNull().max() } else known.max()
-    val hi = maxOf(top, lo + 1f)
+    // Speed and drain are read against zero; elevation and heart rate against their own lowest.
+    // Gears start one below the lowest used, so that one still has a height. They come from the
+    // readings: a gear used too briefly to fill a step still belongs on the scale.
+    val gears = remember(d) { d.gear.filterNotNull() }
+    val lo = when (mode) {
+        MapMode.SPEED, MapMode.DRAIN -> minOf(0f, known.min())
+        MapMode.GEAR -> gears.min() - 1f
+        else -> known.min()
+    }
+    val hi = maxOf(if (mode == MapMode.GEAR) gears.max() else known.max(), lo + 1f)
     val elev = { v: Float -> "%,d %s".format(v.roundToInt(), Units.elevUnit) }
     val text = { v: Float ->
         when (mode) {
             MapMode.ASSIST, MapMode.ELEVATION -> elev(v)
             MapMode.SPEED -> "%.1f %s".format(v, Units.speedUnit)
             MapMode.HR -> "${v.roundToInt()} bpm"
-            MapMode.GEAR -> "gear ${v.roundToInt()}"
+            MapMode.GEAR -> "Gear ${v.roundToInt()}"
             MapMode.DRAIN -> "%.1f %%/%s".format(v, Units.distUnit)
         }
     }
@@ -475,8 +479,8 @@ private fun RideProfile(
     // From the readings themselves, so the highest here is the highest in the numbers below.
     val range = remember(p, mode, Units.metric) {
         val v = d.channel(mode).filterNotNull()
-        // The unit once: "95 to 161 bpm", "Gear 3 to 11".
-        if (mode == MapMode.GEAR) "Gear ${v.min().roundToInt()} to ${v.max().roundToInt()}"
+        // The unit once: "95 to 161 bpm". Gears have none, and the title says what they are: "3 to 11".
+        if (mode == MapMode.GEAR) listOf(v.min(), v.max()).map { it.roundToInt() }.distinct().joinToString(" to ")
         else "${text(v.min()).substringBefore(' ')} to ${text(v.max())}"
     }
     val total = remember(d) { d.dist.lastOrNull { it != null } }
@@ -532,23 +536,32 @@ private fun RideProfile(
             MapMode.DRAIN -> c.drain
         }
         // The chart itself is built once and kept: a drag only moves the cursor.
-        val chart = remember(p, colors, fill, lo, hi) {
+        // A shift is instant, so gears are drawn as steps: level across each part, then straight up or down.
+        val steps = mode == MapMode.GEAR
+        val chart = remember(p, colors, fill, lo, hi, steps) {
             Modifier.drawWithCache {
                 val y = { v: Float -> profileY(v, lo, hi, size.height, density) }
-                val dx = size.width / (p.values.size - 1)
+                val dx = size.width / (if (steps) p.values.size else p.values.size - 1)
                 val areas = mutableListOf<Pair<Path, Color>>()
                 val lines = mutableListOf<Pair<Path, Color>>()
                 val ground = Path()
                 var from = 0
-                // One stretch per run of the same color; a step without a reading ends it.
+                // One stretch per run of the same color (gears: the same gear); a step without a reading ends it.
                 for (i in 1..p.values.size) {
-                    val same = i < p.values.size && p.values[i] != null && p.values[from] != null && colors[i] == colors[from]
+                    val same = i < p.values.size && p.values[i] != null && p.values[from] != null &&
+                        (if (steps) p.values[i] == p.values[from] else colors[i] == colors[from])
                     if (same) continue
                     if (p.values[from] != null) {
                         // Up to the next stretch's first point, so neighbors touch.
-                        val to = if (i < p.values.size && p.values[i] != null) i else i - 1
+                        val next = p.values.getOrNull(i)
+                        val to = if (next != null || steps) i else i - 1
                         val line = Path()
-                        for (k in from..to) if (k == from) line.moveTo(k * dx, y(p.values[k]!!)) else line.lineTo(k * dx, y(p.values[k]!!))
+                        line.moveTo(from * dx, y(p.values[from]!!))
+                        if (steps) {
+                            // The run is one gear, so it is level.
+                            line.lineTo(to * dx, y(p.values[from]!!))
+                            if (next != null) line.lineTo(to * dx, y(next))
+                        } else for (k in from + 1..to) line.lineTo(k * dx, y(p.values[k]!!))
                         val area = Path().apply { addPath(line); lineTo(to * dx, size.height); lineTo(from * dx, size.height); close() }
                         if (fill == null) areas += area to colors[from].copy(alpha = 0.3f) else ground.addPath(area)
                         lines += line to colors[from]
