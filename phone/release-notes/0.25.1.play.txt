@@ -1,0 +1,4 @@
+• Fixed: the battery use per km or mile for the whole ride is back on the ride page, under Battery
+• Gear chart: shifts are straight steps, and the scale starts just below the lowest gear used
+• More kinds of ride file can be read
+• Rides that were skipped after three failed downloads are tried again
