@@ -712,10 +712,13 @@ private fun StatGrid(r: JSONObject) {
     val up = r.doubleOrNull("ascent_m")?.let { Units.elev(it).toInt() }
     val down = r.doubleOrNull("descent_m")?.let { Units.elev(it).toInt() }
     val b0 = r.intOrNull("battery_start"); val b1 = r.intOrNull("battery_end")
+    // Average use over the whole ride; left out when the battery did not go down.
+    // The no-break characters keep it in one piece when a narrow screen needs a second line.
+    val use = r.doubleOrNull("battery_pct_per_km")?.takeIf { it > 0 }?.let { "%.1f\u00A0%%/\u2060%s".format(Units.perDist(it), Units.distUnit) }
     val spd = r.doubleOrNull("avg_speed_kmh")?.let { Units.speed(it) }; val spdMax = r.doubleOrNull("max_speed_kmh")?.let { Units.speed(it) }
     val cells = listOf(
         Cell("Climbed", up?.let { "%,d".format(it) }, Units.elevUnit, down?.let { "%,d %s down".format(it, Units.elevUnit) }),
-        Cell("Battery", if (b0 != null && b1 != null) (if (b1 > b0) "+${b1 - b0}" else "−${b0 - b1}") else null, "%", if (b0 != null && b1 != null) "$b0 to $b1%" else null,
+        Cell("Battery", if (b0 != null && b1 != null) (if (b1 > b0) "+${b1 - b0}" else "−${b0 - b1}") else null, "%", if (b0 != null && b1 != null) listOfNotNull("$b0\u00A0to\u00A0$b1%", use).joinToString(" · ") else null,
             if (b1 != null && b1 <= 20) c.crit else c.ink),
         Cell("Average speed", spd?.let { "%.1f".format(it) }, Units.speedUnit, spdMax?.let { "max %.1f".format(it) }),
         Cell("You", whole("avg_rider_power_w")?.toString(), "W", whole("max_rider_power_w")?.let { "max %,d".format(it) }, c.you),
@@ -731,7 +734,7 @@ private fun StatGrid(r: JSONObject) {
                         Lbl(cell.label)
                         if (cell.value != null) Num(cell.value, 27, unit = cell.unit, color = cell.color ?: c.ink, onBaseline = true)
                         else Text("—", style = AvxType.num(27), color = c.mute)
-                        Text(cell.sub ?: " ", fontSize = 11.5.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(cell.sub ?: " ", fontSize = 11.5.sp, color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
