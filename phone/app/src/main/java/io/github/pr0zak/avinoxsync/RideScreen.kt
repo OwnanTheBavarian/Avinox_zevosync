@@ -96,7 +96,7 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------- data
 
 /** The ride's per-sample channels in display units; null = no reading. */
-private class RideData(r: JSONObject) {
+internal class RideData(r: JSONObject) {
     private val s = r.optJSONObject("series") ?: JSONObject()
     private fun f(k: String, conv: (Double) -> Double = { it }): List<Float?> =
         s.optJSONArray(k)?.let { a -> (0 until a.length()).map { if (a.isNull(it)) null else conv(a.optDouble(it)).toFloat() } }
@@ -159,7 +159,7 @@ private class RideData(r: JSONObject) {
     } ?: emptyList()
 }
 
-private data class Stretch(
+internal data class Stretch(
     val i0: Int, val i1: Int, val t0: Int, val t1: Int, val mi0: Double, val mi1: Double,
     val drop: Int, val perMi: Double, val grade: Double?, val motor: Double?, val rider: Double?, val assist: Int?,
 )
@@ -173,7 +173,7 @@ private fun spread(v: List<Float?>): Pair<Float, Float> {
     return lo to if (hi - lo < 0.1f) lo + 0.1f else hi
 }
 
-private enum class MapMode(val label: String) { SPEED("Speed"), ASSIST("Assist"), HR("Heart rate zone"), ELEVATION("Elevation"), GEAR("Gear"), DRAIN("Battery drain") }
+internal enum class MapMode(val label: String) { SPEED("Speed"), ASSIST("Assist"), HR("Heart rate zone"), ELEVATION("Elevation"), GEAR("Gear"), DRAIN("Battery drain") }
 
 /** The charts the chip row switches between. */
 private enum class Series(val label: String) {
