@@ -70,10 +70,14 @@ object RideStats {
      * Seconds (samples, about one a second) in each gear while moving, by gear number. 0 is what
      * the bike records before it knows the gear, so it is not counted.
      */
-    fun gearSeconds(gears: List<Int?>, speeds: List<Float?>): Map<Int, Int> {
+    fun gearSeconds(gears: List<Int?>, speeds: List<Float?>): Map<Int, Int> =
+        movingSeconds(gears.map { g -> g?.takeIf { it > 0 } }, speeds)
+
+    /** Seconds (samples) at each of [states] while moving, by state; null is not counted. */
+    fun movingSeconds(states: List<Int?>, speeds: List<Float?>): Map<Int, Int> {
         val out = java.util.TreeMap<Int, Int>()
-        gears.forEachIndexed { i, g ->
-            if (g != null && g > 0 && (speeds.getOrNull(i) ?: 0f) > 0f) out[g] = (out[g] ?: 0) + 1
+        states.forEachIndexed { i, g ->
+            if (g != null && (speeds.getOrNull(i) ?: 0f) > 0f) out[g] = (out[g] ?: 0) + 1
         }
         return out
     }

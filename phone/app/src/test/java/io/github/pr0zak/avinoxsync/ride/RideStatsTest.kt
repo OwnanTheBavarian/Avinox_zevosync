@@ -179,6 +179,7 @@ class RideStatsTest {
         assertEquals(mapOf(3 to 1, 9 to 2), secs)
         assertEquals(listOf(3, 9), secs.keys.toList()) // easiest first
         assertTrue(RideStats.gearSeconds(emptyList(), emptyList()).isEmpty())
+        assertEquals(mapOf(1 to 1, 3 to 1), RideStats.movingSeconds(listOf(1, 3, 3, null), listOf(5f, 5f, 0f, 5f)))
         assertTrue(RideStats.gearSeconds(listOf(5, 6), emptyList()).isEmpty())
     }
 }

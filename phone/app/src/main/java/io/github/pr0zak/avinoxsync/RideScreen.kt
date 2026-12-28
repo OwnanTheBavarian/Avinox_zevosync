@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -117,8 +118,28 @@ private class RideData(r: JSONObject) {
     val temp = f("temperature_c") { Units.temp(it.toFloat()).toDouble() }
     val dist = f("distance_km") { Units.dist(it) }
     val assist: List<Int?> = s.optJSONArray("assist")?.let { a -> (0 until a.length()).map { if (a.isNull(it)) null else a.optInt(it) } } ?: emptyList()
-    /** Elevation and assist by distance; null when the ride has no elevation. */
-    val profile: Profile? = if (n > 1 && alt.any { it != null }) Profile(alt, assist, dist) else null
+    /** The channel [mode] plots; assist is drawn on the elevation. */
+    fun channel(mode: MapMode): List<Float?> = when (mode) {
+        MapMode.ASSIST, MapMode.ELEVATION -> alt
+        MapMode.SPEED -> speed
+        MapMode.HR -> hr
+        MapMode.GEAR -> gear
+        MapMode.DRAIN -> drain
+    }
+    /** The channel of [mode] by distance; null when the ride has no readings of it. */
+    fun profile(mode: MapMode): Profile? {
+        val v = channel(mode)
+        if (n < 2 || v.all { it == null }) return null
+        // Gears are whole numbers: each step takes the gear used most in it, not an average.
+        return Profile(v, assist, dist, wholeSteps = mode == MapMode.GEAR)
+    }
+    /** The modes this ride has readings for. Assist needs a route or an elevation line to color. */
+    val modes: List<MapMode> by lazy {
+        MapMode.entries.filter { m ->
+            if (m == MapMode.ASSIST) assist.any { it != null } && (gps.size > 1 || alt.any { it != null })
+            else channel(m).any { it != null }
+        }
+    }
     val lat = f("lat")
     val lon = f("lon")
     /** Sample indices with a GPS fix, in order. */
@@ -178,7 +199,7 @@ private fun ramp(f: Float, stops: List<Color>): Color {
 
 /**
  * One ride: the map on top (coloured by assist, speed, heart-rate zone or
- * elevation), the climb profile coloured by assist, six numbers, and one chart
+ * elevation), the same value over the distance, six numbers, and one chart
  * picked with tabs. The map, the profile and the charts share one selected moment.
  */
 @Composable
@@ -187,7 +208,8 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     val prefs = remember { Prefs(context) }
     val c = Avx.c
     var ride by remember { mutableStateOf<JSONObject?>(null) }
-    var data by remember { mutableStateOf<RideData?>(null) }
+    // Holds values in the shown units, so it is built again when the units change.
+    val data = remember(ride, Units.metric) { ride?.let { RideData(it) } }
     var bounds by remember { mutableStateOf<List<Int>>(emptyList()) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -211,10 +233,11 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     LaunchedEffect(id, attempt) {
         failed = false
         ride = Syncer.fetchRide(context, id)
-        data = ride?.let { RideData(it) }
         failed = ride == null
-        data?.let { d -> if (d.assist.all { it == null }) mode = MapMode.SPEED }
         bounds = Syncer.fetchHrBounds(context)
+    }
+    LaunchedEffect(data) {
+        data?.let { d -> if (mode !in d.modes) mode = d.modes.firstOrNull() ?: MapMode.SPEED }
     }
     val r = ride
     val d = data
@@ -254,33 +277,36 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     }
     val gearSecs = remember(d) { RideStats.gearSeconds(d.gear.map { it?.toInt() }, d.speed) }
     val perMi = r.doubleOrNull("battery_pct_per_km")?.let { Units.perDist(it) }
+    // The color of a value of the picked channel, the same on the map and in the profile.
+    val valueColor = { v: Float? ->
+        val within = { range: Pair<Float, Float>, stops: List<Color> -> ramp((v!! - range.first) / (range.second - range.first), stops) }
+        if (v == null) c.assist[0] else when (mode) {
+            MapMode.ASSIST -> c.assist[0]
+            MapMode.SPEED -> within(speedRange, c.speedRamp)
+            MapMode.HR -> zoneOf(v, bounds)?.let { zoneColors[it] } ?: c.assist[0]
+            MapMode.ELEVATION -> within(altRange, c.altRamp)
+            MapMode.GEAR -> gearColor(v)
+            MapMode.DRAIN -> within(drainRange, c.drainRamp)
+        }
+    }
+    val profile = remember(d, mode) { d.profile(mode) }
+    val zoneSecs = remember(d, bounds) { RideStats.movingSeconds(d.hr.map { v -> zoneOf(v, bounds)?.plus(1) }, d.speed) }
     val mapHero: @Composable (Modifier) -> Unit = { mod ->
         Box(mod) {
             StreetMap(
                 d.lat, d.lon, d.gps, colorKey = Triple(mode, bounds, c.dark),
-                colorAt = { i ->
-                    when (mode) {
-                        MapMode.ASSIST -> AssistColors.of(d.assist.getOrNull(i))
-                        MapMode.SPEED -> d.speed.getOrNull(i)?.let { ramp((it - speedRange.first) / (speedRange.second - speedRange.first), c.speedRamp) } ?: c.assist[0]
-                        MapMode.HR -> zoneOf(d.hr.getOrNull(i), bounds)?.let { zoneColors[it] } ?: c.assist[0]
-                        MapMode.ELEVATION -> d.alt.getOrNull(i)?.let { ramp((it - altRange.first) / (altRange.second - altRange.first), c.altRamp) } ?: c.assist[0]
-                        MapMode.GEAR -> d.gear.getOrNull(i)?.let(gearColor) ?: c.assist[0]
-                        MapMode.DRAIN -> d.drain.getOrNull(i)?.let {
-                            ramp((it - drainRange.first) / (drainRange.second - drainRange.first), c.drainRamp)
-                        } ?: c.assist[0]
-                    }
-                },
+                colorAt = { i -> if (mode == MapMode.ASSIST) AssistColors.of(d.assist.getOrNull(i)) else valueColor(d.channel(mode).getOrNull(i)) },
                 sel = sel, onSelect = { sel = it }, oneFingerPan = pinned,
                 modifier = Modifier.fillMaxSize(),
             )
             MapButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.align(Alignment.TopStart).padding(12.dp), onClick = onBack)
             Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ModePicker(mode) { mode = it }
+                if (d.modes.isNotEmpty()) ModePicker(mode, d.modes) { mode = it }
                 MapButton(if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                     if (pinned) "Unpin the map" else "Pin the map while scrolling", tint = if (pinned) c.accent else c.ink) { pinned = !pinned }
             }
             when (mode) {
-                MapMode.SPEED -> GradientLegend("%.0f".format(speedRange.first), "%.0f %s".format(speedRange.second, Units.speedUnit), c.speedRamp, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                MapMode.SPEED -> if (MapMode.SPEED in d.modes) GradientLegend("%.0f".format(speedRange.first), "%.0f %s".format(speedRange.second, Units.speedUnit), c.speedRamp, Modifier.align(Alignment.BottomEnd).padding(10.dp))
                 MapMode.ELEVATION -> if (d.alt.any { it != null }) GradientLegend("%,d".format(altRange.first.toInt()), "%,d %s".format(altRange.second.toInt(), Units.elevUnit), c.altRamp,
                     Modifier.align(Alignment.BottomEnd).padding(10.dp))
                 MapMode.GEAR -> if (d.gear.any { it != null }) GradientLegend("Gear ${gearRange.first.toInt()}", "${gearRange.second.toInt()}", c.gearRamp,
@@ -301,19 +327,24 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
         Box {
         Column(Modifier.verticalScroll(scroll)) {
             if (!hasMap) {
-                Bar("Ride", null, onBack)
+                // Without a map the picker still chooses what the chart shows.
+                Bar("Ride", null, onBack) { if (d.modes.isNotEmpty()) ModePicker(mode, d.modes) { mode = it } }
             } else if (!pinned) {
                 mapHero(Modifier.fillMaxWidth().height(240.dp))
             }
             RideHead(r, start)
-            d.profile?.let { p ->
+            profile?.let { p ->
                 Column(Modifier.onGloballyPositioned { profileEnd = (it.positionInParent().y + it.size.height * 0.6f).toInt() }) {
-                    ClimbProfile(p, d, sel, onSelect = { sel = it }, onClear = { sel = null })
+                    RideProfile(p, d, mode, bounds, valueColor, sel, onSelect = { sel = it }, onClear = { sel = null })
                 }
-                ModeShares(r)
+                when (mode) {
+                    MapMode.ASSIST -> ModeShares(r)
+                    MapMode.HR -> ZoneShares(zoneSecs, bounds, zoneColors)
+                    else -> Unit
+                }
             }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (hasMap && (mode == MapMode.HR || (mode == MapMode.ASSIST && d.profile == null))) RouteLegend(mode, bounds, zoneColors)
+                if ((mode == MapMode.HR && zoneSecs.isEmpty() && (hasMap || profile != null)) || (hasMap && mode == MapMode.ASSIST && profile == null)) RouteLegend(mode, bounds, zoneColors)
                 StatGrid(r)
                 if (hasMap && mode == MapMode.DRAIN) Text(
                     "Battery drain per ${if (Units.metric) "km" else "mile"}, measured between the battery reading's 1% steps. Grey: before the first or after the last step.",
@@ -357,7 +388,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                         Series.TEMP -> Chart("Drive unit temperature", Units.tempUnit, d.temp, d, sel, pick, c.warn, zero = false)
                     }
                 }
-                if (d.profile == null) AssistRibbon(r, d)
+                if (d.n < 2 || MapMode.ELEVATION !in d.modes) AssistRibbon(r, d)
                 GearTimes(gearSecs, gearColor)
                 DrainStretches(d, drainColor) { sel = it }
                 OutlinedButton(shape = AvxButtonShape, onClick = {
@@ -376,7 +407,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
             }
         }
-        sel?.let { if (d.profile == null || profileGone) Readout(d, it, bounds, zoneColors) { sel = null } }
+        sel?.let { if (profile == null || profileGone) Readout(d, it, bounds, zoneColors) { sel = null } }
         }
     }
 }
@@ -407,37 +438,74 @@ private fun RideHead(r: JSONObject, start: Long?) {
 }
 
 /**
- * Elevation over the distance, each stretch in its assist mode's color. A tap or a sideways
- * drag selects a moment; the two lines above say what the bike did there.
+ * What the map is colored by, over the distance and in the map's colors: heart rate by zone,
+ * speed, gear, battery drain or elevation. Assist is a mode, not an amount, so it colors the
+ * elevation. A tap or a sideways drag selects a moment; the two lines above say what the bike
+ * did there.
  */
 @Composable
-private fun ClimbProfile(p: Profile, d: RideData, sel: Int?, onSelect: (Int) -> Unit, onClear: () -> Unit) {
+private fun RideProfile(
+    p: Profile, d: RideData, mode: MapMode, bounds: List<Int>, valueColor: (Float?) -> Color,
+    sel: Int?, onSelect: (Int) -> Unit, onClear: () -> Unit,
+) {
     val c = Avx.c
-    val known = remember(p) { p.alt.filterNotNull() }
+    val known = remember(p) { p.values.filterNotNull() }
     if (known.isEmpty()) return
-    val lo = known.min()
-    val hi = maxOf(known.max(), lo + 1f)
+    // Speed, gear and drain are read against zero; elevation and heart rate against their own lowest.
+    val fromZero = mode == MapMode.SPEED || mode == MapMode.GEAR || mode == MapMode.DRAIN
+    val lo = if (fromZero) minOf(0f, known.min()) else known.min()
+    // A gear used too briefly to fill a step still belongs on the scale.
+    val top = if (mode == MapMode.GEAR) remember(d) { d.gear.filterNotNull().max() } else known.max()
+    val hi = maxOf(top, lo + 1f)
     val elev = { v: Float -> "%,d %s".format(v.roundToInt(), Units.elevUnit) }
-    val total = d.dist.lastOrNull { it != null }
+    val text = { v: Float ->
+        when (mode) {
+            MapMode.ASSIST, MapMode.ELEVATION -> elev(v)
+            MapMode.SPEED -> "%.1f %s".format(v, Units.speedUnit)
+            MapMode.HR -> "${v.roundToInt()} bpm"
+            MapMode.GEAR -> "gear ${v.roundToInt()}"
+            MapMode.DRAIN -> "%.1f %%/%s".format(v, Units.distUnit)
+        }
+    }
+    val title = when (mode) {
+        MapMode.ASSIST -> "Elevation and assist"
+        MapMode.HR -> "Heart rate"
+        else -> mode.label
+    }
+    // From the readings themselves, so the highest here is the highest in the numbers below.
+    val range = remember(p, mode, Units.metric) {
+        val v = d.channel(mode).filterNotNull()
+        // The unit once: "95 to 161 bpm", "Gear 3 to 11".
+        if (mode == MapMode.GEAR) "Gear ${v.min().roundToInt()} to ${v.max().roundToInt()}"
+        else "${text(v.min()).substringBefore(' ')} to ${text(v.max())}"
+    }
+    val total = remember(d) { d.dist.lastOrNull { it != null } }
     // Both states are two lines high, so the page does not move when a point is picked.
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 14.dp).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (sel == null) {
-                Text("Elevation and assist", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-                Text("${elev(lo)} to ${elev(hi)}", fontSize = 13.sp, color = c.ink2)
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+                Text(range, fontSize = 13.sp, color = c.ink2)
             } else {
                 val into = ((d.t.getOrNull(sel) ?: 0L) - (d.t.firstOrNull() ?: 0L)).toInt()
                 Row {
                     Text(d.dist.getOrNull(sel)?.let { "At %.1f %s".format(it, Units.distUnit) } ?: "At ${hmm(into)}",
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-                    d.assist.getOrNull(sel)?.let {
+                    if (mode == MapMode.ASSIST) d.assist.getOrNull(sel)?.let {
                         Text(AssistColors.name(it), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (it == 0) c.ink2 else AssistColors.of(it),
+                            modifier = Modifier.padding(start = 10.dp))
+                    }
+                    else if (mode != MapMode.ELEVATION) {
+                        val v = d.channel(mode).getOrNull(sel)
+                        val zone = if (mode == MapMode.HR) zoneOf(v, bounds)?.let { " Z${it + 1}" }.orEmpty() else ""
+                        Text(v?.let { text(it) + zone } ?: "—", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = when (mode) { MapMode.HR -> c.hr; MapMode.SPEED -> c.accent; MapMode.GEAR -> c.gear; else -> c.drain },
                             modifier = Modifier.padding(start = 10.dp))
                     }
                     d.alt.getOrNull(sel)?.let { Text(elev(it), fontSize = 15.sp, color = c.ink2, modifier = Modifier.padding(start = 10.dp)) }
                 }
                 Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    d.speed.getOrNull(sel)?.let { Text("%.0f %s".format(it, Units.speedUnit), fontSize = 13.sp, color = c.ink2, maxLines = 1) }
+                    if (mode != MapMode.SPEED) d.speed.getOrNull(sel)?.let { Text("%.0f %s".format(it, Units.speedUnit), fontSize = 13.sp, color = c.ink2, maxLines = 1) }
                     d.grade.getOrNull(sel)?.let { Text("${it.roundToInt()}% grade".replace("-", "−"), fontSize = 13.sp, color = c.ink2, maxLines = 1) }
                     d.rider.getOrNull(sel)?.let { Text("You ${it.roundToInt()} W", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.you, maxLines = 1) }
                     d.motor.getOrNull(sel)?.let { Text("Motor ${it.roundToInt()} W", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.motor, maxLines = 1) }
@@ -449,38 +517,64 @@ private fun ClimbProfile(p: Profile, d: RideData, sel: Int?, onSelect: (Int) -> 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp).height(170.dp)) {
         val wPx = constraints.maxWidth.toFloat()
         val pick = { x: Float -> onSelect(p.sampleAt((x / wPx).coerceIn(0f, 1f))) }
-        val levels = c.assist
+        val colors = remember(p, mode, bounds, c.dark) {
+            p.values.indices.map { i ->
+                if (mode == MapMode.ASSIST) c.assist[p.assist[i]?.takeIf { it in 1..5 } ?: 0] else valueColor(p.values[i])
+            }
+        }
+        // Modes and zones fill in their own color; a ramp has a new shade in nearly every step, which
+        // would fill as stripes, so those fill in one color.
+        val fill = when (mode) {
+            MapMode.ASSIST, MapMode.HR -> null
+            MapMode.SPEED -> c.accent
+            MapMode.ELEVATION -> c.alt
+            MapMode.GEAR -> c.gear
+            MapMode.DRAIN -> c.drain
+        }
+        // The chart itself is built once and kept: a drag only moves the cursor.
+        val chart = remember(p, colors, fill, lo, hi) {
+            Modifier.drawWithCache {
+                val y = { v: Float -> profileY(v, lo, hi, size.height, density) }
+                val dx = size.width / (p.values.size - 1)
+                val areas = mutableListOf<Pair<Path, Color>>()
+                val lines = mutableListOf<Pair<Path, Color>>()
+                val ground = Path()
+                var from = 0
+                // One stretch per run of the same color; a step without a reading ends it.
+                for (i in 1..p.values.size) {
+                    val same = i < p.values.size && p.values[i] != null && p.values[from] != null && colors[i] == colors[from]
+                    if (same) continue
+                    if (p.values[from] != null) {
+                        // Up to the next stretch's first point, so neighbors touch.
+                        val to = if (i < p.values.size && p.values[i] != null) i else i - 1
+                        val line = Path()
+                        for (k in from..to) if (k == from) line.moveTo(k * dx, y(p.values[k]!!)) else line.lineTo(k * dx, y(p.values[k]!!))
+                        val area = Path().apply { addPath(line); lineTo(to * dx, size.height); lineTo(from * dx, size.height); close() }
+                        if (fill == null) areas += area to colors[from].copy(alpha = 0.3f) else ground.addPath(area)
+                        lines += line to colors[from]
+                    }
+                    from = i
+                }
+                if (fill != null) areas += ground to fill.copy(alpha = 0.2f)
+                val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                onDrawBehind {
+                    areas.forEach { (path, col) -> drawPath(path, col) }
+                    lines.forEach { (path, col) -> drawPath(path, col, style = stroke) }
+                }
+            }
+        }
         Canvas(
             Modifier.fillMaxSize()
-                .semantics { contentDescription = "Elevation over the ride, ${elev(lo)} to ${elev(hi)}, colored by assist mode" }
-                .pointerInput(p) { detectTapGestures { pick(it.x) } }
-                .pointerInput(p) { detectHorizontalDragGestures(onDragStart = { pick(it.x) }) { ch, _ -> ch.consume(); pick(ch.position.x) } },
+                .semantics { contentDescription = "$title over the ride, $range" }
+                .pointerInput(p, wPx) { detectTapGestures { pick(it.x) } }
+                .pointerInput(p, wPx) { detectHorizontalDragGestures(onDragStart = { pick(it.x) }) { ch, _ -> ch.consume(); pick(ch.position.x) } }
+                .then(chart),
         ) {
-            val top = 14.dp.toPx(); val foot = 26.dp.toPx()
-            val y = { v: Float -> size.height - foot - (v - lo) / (hi - lo) * (size.height - foot - top) }
-            val dx = size.width / (p.alt.size - 1)
-            var from = 0
-            // One filled stretch per run of the same mode; a step without elevation ends it.
-            for (i in 1..p.alt.size) {
-                val same = i < p.alt.size && p.alt[i] != null && p.alt[from] != null && p.assist[i] == p.assist[from]
-                if (same) continue
-                if (p.alt[from] != null) {
-                    // Up to the next stretch's first point, so neighbors touch.
-                    val to = if (i < p.alt.size && p.alt[i] != null) i else i - 1
-                    val line = Path()
-                    for (k in from..to) if (k == from) line.moveTo(k * dx, y(p.alt[k]!!)) else line.lineTo(k * dx, y(p.alt[k]!!))
-                    val area = Path().apply { addPath(line); lineTo(to * dx, size.height); lineTo(from * dx, size.height); close() }
-                    val lvl = p.assist[from]
-                    val col = levels[if (lvl != null && lvl in 1..5) lvl else 0]
-                    drawPath(area, col.copy(alpha = 0.3f))
-                    drawPath(line, col, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
-                }
-                from = i
-            }
+            val y = { v: Float -> profileY(v, lo, hi, size.height, density) }
             sel?.let { s ->
                 val x = (p.at(s) * size.width).coerceIn(1.dp.toPx(), size.width - 1.dp.toPx())
                 drawLine(c.ink, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5.dp.toPx())
-                p.alt[(p.at(s) * p.alt.size).toInt().coerceAtMost(p.alt.lastIndex)]?.let {
+                p.values[(p.at(s) * p.values.size).toInt().coerceAtMost(p.values.lastIndex)]?.let {
                     drawCircle(c.app, 8.5.dp.toPx(), Offset(x, y(it)))
                     drawCircle(c.ink, 5.5.dp.toPx(), Offset(x, y(it)))
                 }
@@ -493,6 +587,13 @@ private fun ClimbProfile(p: Profile, d: RideData, sel: Int?, onSelect: (Int) -> 
                 textAlign = when (j) { 0 -> TextAlign.Start; 1 -> TextAlign.Center; else -> TextAlign.End })
         }
     }
+}
+
+/** Where [v] sits in the profile's height: 14 dp free above the highest value, 26 dp under the lowest. */
+private fun profileY(v: Float, lo: Float, hi: Float, height: Float, density: Float): Float {
+    val top = 14 * density
+    val foot = 26 * density
+    return height - foot - (v - lo) / (hi - lo) * (height - foot - top)
 }
 
 /** The share of the ride and the time in each assist mode, in the profile's colors. */
@@ -508,6 +609,29 @@ private fun ModeShares(r: JSONObject) {
                 Text(AssistColors.name(lvl), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (lvl == 0) c.ink2 else AssistColors.of(lvl), maxLines = 1)
                 Num(if (200 * s < total) "<1" else "%.0f".format(100.0 * s / total), 21, unit = "%", onBaseline = true)
                 Text(if (s < 60) "$s s" else Units.duration(s), fontSize = 11.5.sp, color = c.ink2, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** The share of the moving time and the time in each heart-rate zone, with the zones' colors. */
+@Composable
+private fun ZoneShares(secs: Map<Int, Int>, bounds: List<Int>, zoneColors: List<Color>) {
+    if (secs.isEmpty() || bounds.size < 4) return
+    val c = Avx.c
+    val total = secs.values.sum()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp)) {
+        zoneColors.forEachIndexed { i, col ->
+            val s = secs[i + 1] ?: 0
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(col))
+                    Text("Z${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.ink, maxLines = 1, modifier = Modifier.padding(start = 5.dp))
+                }
+                Num(if (s > 0 && 200 * s < total) "<1" else "%.0f".format(100.0 * s / total), 21, unit = "%", onBaseline = true)
+                Text(if (s < 60) "$s s" else Units.duration(s), fontSize = 11.5.sp, color = c.ink2, maxLines = 1)
+                Text(when (i) { 0 -> "<${bounds[0]}"; 4 -> "${bounds[3]}+"; else -> "${bounds[i - 1]}–${bounds[i] - 1}" },
+                    fontSize = 11.5.sp, color = c.mute, maxLines = 1)
             }
         }
     }
@@ -534,20 +658,20 @@ private fun MapButton(icon: ImageVector, desc: String, modifier: Modifier = Modi
 }
 
 @Composable
-private fun ModePicker(mode: MapMode, onPick: (MapMode) -> Unit) {
+private fun ModePicker(mode: MapMode, modes: List<MapMode>, onPick: (MapMode) -> Unit) {
     val c = Avx.c
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier.minimumInteractiveComponentSize().height(40.dp).clip(RoundedCornerShape(20.dp)).background(c.panel).border(1.dp, c.line, RoundedCornerShape(20.dp))
-                .clickable(onClickLabel = "Color the route by", role = Role.DropdownList) { open = true }.padding(start = 12.dp, end = 6.dp),
+                .clickable(onClickLabel = "Choose what the map and the chart show", role = Role.DropdownList) { open = true }.padding(start = 12.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(mode.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
             Icon(Icons.Filled.ArrowDropDown, null, tint = c.ink2, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            MapMode.entries.forEach { m ->
+            modes.forEach { m ->
                 DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
             }
         }

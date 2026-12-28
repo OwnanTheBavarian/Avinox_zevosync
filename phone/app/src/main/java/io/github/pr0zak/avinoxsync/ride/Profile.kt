@@ -1,17 +1,19 @@
 package io.github.pr0zak.avinoxsync.ride
 
 /**
- * The ride's climb profile by distance: [bins] equal steps from start to end with the average
- * elevation and the assist level used most in each. Without distances the steps are equal in samples.
+ * One channel of the ride (elevation, speed, heart rate, …) by distance: [bins] equal steps from
+ * start to end with the average value and the assist level used most in each. With [wholeSteps]
+ * (gears) a step has the value used most instead of an average. Without distances the steps are
+ * equal in samples.
  */
-class Profile(alt: List<Float?>, assist: List<Int?>, dist: List<Float?>, bins: Int = 300) {
+class Profile(values: List<Float?>, assist: List<Int?>, dist: List<Float?>, bins: Int = 300, wholeSteps: Boolean = false) {
     /** Where each sample lies along the profile, 0..1, never decreasing. */
     private val pos: FloatArray
-    val alt: List<Float?>
+    val values: List<Float?>
     val assist: List<Int?>
 
     init {
-        val n = alt.size
+        val n = values.size
         val last = (n - 1).coerceAtLeast(1)
         val start = dist.firstOrNull { it != null } ?: 0f
         val run = FloatArray(n)
@@ -22,19 +24,23 @@ class Profile(alt: List<Float?>, assist: List<Int?>, dist: List<Float?>, bins: I
         }
         pos = if (far > 0f) FloatArray(n) { run[it] / far } else FloatArray(n) { it.toFloat() / last }
 
-        val alts = List(bins) { mutableListOf<Float>() }
+        val seen = List(bins) { mutableListOf<Float>() }
         val levels = List(bins) { mutableListOf<Int>() }
         val visited = BooleanArray(bins)
         for (i in 0 until n) {
             val b = (pos[i] * bins).toInt().coerceIn(0, bins - 1)
             visited[b] = true
-            alt[i]?.let { alts[b] += it }
+            values[i]?.let { seen[b] += it }
             assist.getOrNull(i)?.let { levels[b] += it }
         }
-        val a = alts.map { v -> if (v.isEmpty()) null else v.average().toFloat() }.toMutableList()
+        val a = seen.map { v ->
+            if (v.isEmpty()) null
+            else if (wholeSteps) v.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+            else v.average().toFloat()
+        }.toMutableList()
         val l = levels.map { v -> v.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key }.toMutableList()
         // A step no sample fell into (a short or fast ride) takes its value from its neighbors.
-        // A step whose samples have no elevation stays empty, so a real gap still shows.
+        // A step whose samples have no reading stays empty, so a real gap still shows.
         var b = 0
         while (b < bins) {
             if (visited[b]) { b++; continue }
@@ -43,11 +49,11 @@ class Profile(alt: List<Float?>, assist: List<Int?>, dist: List<Float?>, bins: I
             if (from < 0 || b >= bins) continue
             val y0 = a[from]; val y1 = a[b]
             for (k in from + 1 until b) {
-                if (y0 != null && y1 != null) a[k] = y0 + (y1 - y0) * (k - from) / (b - from)
+                if (y0 != null && y1 != null) a[k] = if (wholeSteps) y0 else y0 + (y1 - y0) * (k - from) / (b - from)
                 l[k] = l[from]
             }
         }
-        this.alt = a
+        this.values = a
         this.assist = l
     }
 
