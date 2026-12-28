@@ -18,7 +18,7 @@ object BikeSync {
     private const val MAX_MANUAL = 100         // Sync now: everything new
     // A ride that fails this many runs in a row is left alone (e.g. one the
     // bike lists but no longer stores).
-    private const val GIVE_UP_AFTER = 3
+    internal const val GIVE_UP_AFTER = 3
     // Avinox Ride shares the Bluetooth link; stay away while it is in use.
     private const val AVINOX_QUIET_MS = 2 * 60_000L
 
@@ -77,7 +77,10 @@ object BikeSync {
         // Feed live status seen during sync to the charging-complete detector.
         r.live?.let { ChargeNotice.onLive(context, it) }
         // Gaps in the bike's ride range: never ask for them again.
-        if (r.absent.isNotEmpty()) prefs.bikeGaveUp = prefs.bikeGaveUp + r.absent
+        if (r.absent.isNotEmpty()) {
+            prefs.bikeGaveUp = prefs.bikeGaveUp + r.absent
+            prefs.clearBikeFailures(r.absent)
+        }
         for (ride in r.failed) {
             if (ride in notSaved) continue
             if (prefs.bumpBikeFailure(ride) >= GIVE_UP_AFTER) prefs.bikeGaveUp = prefs.bikeGaveUp + ride

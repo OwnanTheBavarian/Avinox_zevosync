@@ -189,13 +189,15 @@ publish captures of its traffic.
 
 ## 4. Ride file
 
-A 251-byte header, then about one sample per second. All little-endian.
+A header, then about one sample per second. All little-endian. The header is
+251 bytes long in versions 8 and 9 and 163 bytes in version 6.
 
 ### Header
 
 | Offset | Type | Meaning |
 |--------|------|---------|
 | 0x00 | u32 | always `0xA5A5A5A5` |
+| 0x04 | u8 | file version |
 | 0x06 | u32 | ride number |
 | 0x0A | u32 | start (Unix time) |
 | 0x0E | u32 | end (Unix time) |
@@ -205,7 +207,7 @@ A 251-byte header, then about one sample per second. All little-endian.
 
 ### Samples
 
-Each sample is `0x02EB` (u16), the message length (u16), a protobuf message and
+Each sample is `0x02EB` or `0x00EB` (u16), the message length (u16), a protobuf message and
 2 more bytes that the length does not include. Read to the end of the file; the
 number of samples can differ by one from the expected count. A missing field
 means no value, not 0.

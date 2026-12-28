@@ -144,7 +144,7 @@ class LocalStoreTest {
     private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0): ByteArray {
         val h = ByteArray(RideParser.HEADER_SIZE)
         fun le32(p: Int, v: Long) { for (i in 0 until 4) h[p + i] = ((v ushr (8 * i)) and 0xFF).toByte() }
-        le32(0, 0xA5A5A5A5L); le32(6, rideId); le32(10, start); le32(14, start + n)
+        le32(0, 0xA5A5A5A5L); h[4] = 8; le32(6, rideId); le32(10, start); le32(14, start + n)
         le32(22, 40.5f.toRawBits().toLong()); le32(26, 38.0f.toRawBits().toLong())
         "TESTSERIAL0001".toByteArray().copyInto(h, 110)
         val out = ByteArrayOutputStream()

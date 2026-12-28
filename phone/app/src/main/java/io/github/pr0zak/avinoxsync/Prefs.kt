@@ -114,10 +114,28 @@ class Prefs(context: Context) {
 
     /** Counts a failed download of [ride]; returns the new count. */
     fun bumpBikeFailure(ride: Long): Int {
-        val n = sp.getInt("bike_fail_$ride", 0) + 1
-        sp.edit().putInt("bike_fail_$ride", n).apply()
+        val n = sp.getInt("$FAIL_KEY$ride", 0) + 1
+        sp.edit().putInt("$FAIL_KEY$ride", n).apply()
         return n
     }
+
+    /**
+     * After an update that reads more kinds of ride file: rides given up on because their file
+     * was refused are tried again. Rides the bike no longer stores stay given up.
+     */
+    fun retryRefusedRides(formats: Int) {
+        if (sp.getInt("ride_formats", 1) >= formats) return
+        val all = sp.all
+        val again = refusedRides(all, BikeSync.GIVE_UP_AFTER)
+        sp.edit().apply {
+            if (again.isNotEmpty()) putStringSet("bike_gave_up", (bikeGaveUp - again).map { it.toString() }.toSet())
+            all.keys.filter { it.startsWith(FAIL_KEY) }.forEach { remove(it) }
+            putInt("ride_formats", formats)
+        }.apply()
+    }
+
+    /** Forgets the failed downloads of [rides], which the bike no longer stores. */
+    fun clearBikeFailures(rides: Collection<Long>) = sp.edit().apply { rides.forEach { remove("$FAIL_KEY$it") } }.apply()
 
     /** Last live battery reading from the bike over Bluetooth, and when (epoch ms, 0 = never). */
     var lastLiveBattery: Int
@@ -184,6 +202,13 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putLong("last_update_check", v).apply()
 
     companion object {
+        private const val FAIL_KEY = "bike_fail_"
+
+        /** Rides whose download failed [giveUpAfter] times or more, from the stored settings [all]. */
+        internal fun refusedRides(all: Map<String, *>, giveUpAfter: Int): Set<Long> =
+            all.filter { (k, v) -> k.startsWith(FAIL_KEY) && (v as? Int ?: 0) >= giveUpAfter }
+                .keys.mapNotNull { it.removePrefix(FAIL_KEY).toLongOrNull() }.toSet()
+
         /** Random ports come from here: above the well-known ones, below Linux's outgoing range (32768 up). */
         val RANDOM_PORTS = 10000..32767
     }

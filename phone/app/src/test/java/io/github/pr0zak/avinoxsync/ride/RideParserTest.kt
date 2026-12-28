@@ -40,7 +40,7 @@ class RideParserTest {
 
     private fun header(rideId: Long = 1234, start: Long = 1_700_000_000, end: Long = 1_700_003_600, serial: String = "TESTSERIAL01"): ByteArray {
         val h = ByteArray(RideParser.HEADER_SIZE)
-        le32(h, 0, 0xA5A5A5A5L)
+        le32(h, 0, 0xA5A5A5A5L); h[4] = 8
         le32(h, 6, rideId); le32(h, 10, start); le32(h, 14, end)
         le32(h, 22, 123.5f.toRawBits().toLong()); le32(h, 26, 98.25f.toRawBits().toLong())
         serial.toByteArray().copyInto(h, 110)
@@ -124,6 +124,72 @@ class RideParserTest {
         assertThrows(RideParser.FormatException::class.java) { RideParser.parse(badType) }
         val truncatedHeader = header() + byteArrayOf(0xEB.toByte(), 0x02)
         assertThrows(RideParser.FormatException::class.java) { RideParser.parse(truncatedHeader) }
+    }
+
+    /** A file with a header of [size] bytes, version [version], and frames of type [type]. */
+    private fun other(version: Int, size: Int, type: Int = 0x02EB, vararg frames: ByteArray): ByteArray {
+        val h = header().copyOf(size).also { it[4] = version.toByte() }
+        return frames.fold(h) { acc, f -> acc + frame(f).also { it[1] = (type shr 8).toByte() } }
+    }
+
+    @Test fun version_6_has_a_shorter_header() {
+        val r = RideParser.parse(other(6, 163, frames = arrayOf(Msg().v(7, 1850).bytes(), Msg().v(7, 2000).bytes())))
+        assertEquals(listOf(18.5, 20.0), r.samples.map { it.speed })
+        assertEquals("TESTSERIAL01", r.serial); assertEquals(1234L, r.rideId)
+    }
+
+    @Test fun both_frame_types_are_read() {
+        val r = RideParser.parse(other(8, 251, 0x00EB, Msg().v(7, 1850).bytes()) + frame(Msg().v(7, 2000).bytes()))
+        assertEquals(listOf(18.5, 20.0), r.samples.map { it.speed })
+        assertThrows(RideParser.FormatException::class.java) { RideParser.parse(other(8, 251, 0x01EB, Msg().v(7, 1).bytes())) }
+    }
+
+    @Test fun an_unknown_version_is_read_when_whole_samples_reach_the_end() {
+        val f = other(10, 300, frames = arrayOf(Msg().v(7, 1850).bytes(), Msg().v(7, 2000).bytes()))
+        assertEquals(2, RideParser.parse(f).samples.size)
+        val e = assertThrows(RideParser.FormatException::class.java) { RideParser.parse(f + byteArrayOf(1)) }
+        assertEquals(true, e.message!!.endsWith("file version 10"))
+    }
+
+    private fun speed(kmh100: Long) = Msg().v(7, kmh100).bytes()
+
+    @Test fun a_sample_that_happens_to_start_at_the_usual_place_does_not_hide_the_ones_before() {
+        // 163 + 4 + 82 + 2 = 251: the second sample starts where a longer header would end.
+        val first = Msg().v(7, 1850).len(99, ByteArray(76)).bytes()
+        assertEquals(82, first.size)
+        assertEquals(2, RideParser.parse(other(7, 163, frames = arrayOf(first, speed(2000)))).samples.size)
+        // A longer header with a sample marker inside it.
+        val f = other(10, 300, frames = arrayOf(speed(1850), speed(2000)))
+        f[251] = 0xEB.toByte(); f[252] = 0x02
+        assertEquals(2, RideParser.parse(f).samples.size)
+    }
+
+    @Test fun a_damaged_first_sample_is_refused_not_skipped() {
+        for (v in listOf(6 to 163, 8 to 251, 9 to 251)) {
+            val f = other(v.first, v.second, frames = arrayOf(speed(1850), speed(2000)))
+            f[v.second] = 0x01
+            assertThrows(RideParser.FormatException::class.java) { RideParser.parse(f) }
+        }
+        val cut = header().copyOf(200).also { it[194] = 0xEB.toByte() }
+        assertThrows(RideParser.FormatException::class.java) { RideParser.parse(cut) }
+        assertThrows(RideParser.FormatException::class.java) { RideParser.parse(other(10, 251)) }
+    }
+
+    @Test fun version_6_keeps_a_last_sample_that_is_cut_short() {
+        val f = other(6, 163, frames = arrayOf(speed(1850), speed(2000)))
+        assertEquals(2, RideParser.parse(f.copyOf(f.size - 2)).samples.size)
+    }
+
+    @Test(timeout = 20_000) fun many_starts_leading_to_the_same_frames_are_walked_once() {
+        val f = ByteArray(32_000_001)
+        header().copyInto(f); f[4] = 10
+        for (p in 1028..f.size - 7 step 6) f[p] = 0xEB.toByte()
+        for (p in 128..1020 step 4) {
+            f[p] = 0xEB.toByte(); f[p + 1] = 0
+            val n = 1028 - p - 6
+            f[p + 2] = (n and 0xFF).toByte(); f[p + 3] = (n shr 8).toByte()
+        }
+        assertThrows(RideParser.FormatException::class.java) { RideParser.parse(f) }
     }
 
     @Test fun last_frame_cut_short_keeps_what_is_there() {

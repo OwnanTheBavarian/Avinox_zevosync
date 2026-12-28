@@ -8,7 +8,7 @@ import java.util.Locale
  *
  * The format was reverse-engineered (docs/FINDINGS.md §4); field numbers are not official.
  *
- * A ride file is a 251-byte header followed by frames; each frame carries one
+ * A ride file is a header (251 bytes, 163 in version 6) followed by frames; each frame carries one
  * protobuf-encoded sample (~1 Hz). All integers are little-endian.
  *
  * Plain Kotlin with no Android dependencies, so it runs in JVM unit tests.
@@ -19,6 +19,18 @@ object RideParser {
 
     const val HEADER_SIZE = 251
 
+    /** The shorter header of files with version 6 in byte 4. */
+    const val HEADER_SIZE_V6 = 163
+
+    /**
+     * Raised when the parser accepts more kinds of ride file, so rides the bike has that an
+     * earlier app version refused are downloaded again (Prefs.retryRefusedRides).
+     */
+    const val FORMATS = 2
+
+    /** How far into a file of an unknown version the first sample is looked for. */
+    private const val HEADER_SEARCH = 1024
+
     /** A ride at 1 Hz for 55 hours; longer files are refused (damaged or hostile, and too big for memory). */
     const val MAX_SAMPLES = 200_000
 
@@ -26,6 +38,7 @@ object RideParser {
     const val MAX_TIMESTAMP = 253_402_300_799L
     private const val MAGIC = 0xA5A5A5A5L
     private const val FRAME_TYPE = 0x02EB
+    private const val FRAME_TYPE_ALT = 0x00EB
 
     private const val WIRE_VARINT = 0
     private const val WIRE_I64 = 1
@@ -35,7 +48,7 @@ object RideParser {
     class FormatException(message: String) : IllegalArgumentException(message)
 
     fun parse(data: ByteArray, fileName: String? = null): Ride {
-        if (data.size < HEADER_SIZE || u32(data, 0) != MAGIC) {
+        if (data.size < HEADER_SIZE_V6 || u32(data, 0) != MAGIC) {
             throw FormatException("not an Avinox cloud ride record")
         }
         val rideId = u32(data, 6)
@@ -48,14 +61,14 @@ object RideParser {
 
         val samples = ArrayList<Sample>(data.size / 80)
         // Walk frames to EOF; do not trust any header sample count.
-        var p = HEADER_SIZE
+        var p = headerSize(data)
         val n = data.size
         while (p < n) {
             if (n - p < 4) throw FormatException("truncated frame header")
             val ftype = u16(data, p)
             val flen = u16(data, p + 2)
-            if (ftype != FRAME_TYPE) {
-                throw FormatException(String.format(Locale.ROOT, "unknown frame type 0x%04x at byte %d", ftype, p))
+            if (!isFrame(ftype)) {
+                throw FormatException(String.format(Locale.ROOT, "unknown frame type 0x%04x at byte %d, file version %d", ftype, p, data[4].toInt() and 0xFF))
             }
             if (samples.size >= MAX_SAMPLES) throw FormatException("more than $MAX_SAMPLES samples")
             val from = p + 4
@@ -65,6 +78,39 @@ object RideParser {
             p += flen + 6
         }
         return Ride(rideId, start, end, ascent, descent, serial, samples, fileName)
+    }
+
+    private fun isFrame(type: Int) = type == FRAME_TYPE || type == FRAME_TYPE_ALT
+
+    /**
+     * Where the samples start. Known versions have a fixed header, so a damaged first sample is
+     * an error and never skipped. For any other version: the first place from which whole samples
+     * run to the end of the file, else the usual size when a sample starts there (its last one
+     * may be cut short).
+     */
+    private fun headerSize(data: ByteArray): Int {
+        val version = data[4].toInt() and 0xFF
+        when (version) {
+            6 -> return HEADER_SIZE_V6
+            8, 9 -> if (data.size >= HEADER_SIZE) return HEADER_SIZE else throw FormatException("header cut short, file version $version")
+        }
+        // Each place is walked over once, however many starts lead to it.
+        val seen = java.util.BitSet(data.size)
+        // The serial ends at byte 128, so no header is shorter than that.
+        for (p in 128..minOf(HEADER_SEARCH, data.size - 6)) if (framesReachEnd(data, p, seen)) return p
+        if (data.size >= HEADER_SIZE + 2 && isFrame(u16(data, HEADER_SIZE))) return HEADER_SIZE
+        throw FormatException("no samples found, file version $version")
+    }
+
+    /** True when whole frames run from [from] to the end of the file. [seen]: places already known not to. */
+    private fun framesReachEnd(data: ByteArray, from: Int, seen: java.util.BitSet): Boolean {
+        var p = from
+        while (p < data.size) {
+            if (seen.get(p) || data.size - p < 6 || !isFrame(u16(data, p))) return false
+            seen.set(p)
+            p += u16(data, p + 2) + 6
+        }
+        return p == data.size
     }
 
     /** Stands in for a length-delimited value; no field Sample reads may have one. */
