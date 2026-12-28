@@ -1,0 +1,4 @@
+• Ride page: the large chart shows what is picked on the map: heart rate, speed, gear, battery drain, elevation or assist mode
+• Heart rate by zone, with the time in each zone
+• The picker lists only what the ride has readings for, and also works for rides without GPS
+• Fixed: wrong point selected on the chart after rotating the screen
