@@ -7,6 +7,8 @@ import io.github.pr0zak.avinoxsync.ride.Fit
 import io.github.pr0zak.avinoxsync.ride.RideParser
 import io.github.pr0zak.avinoxsync.ride.RideStats
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -62,12 +64,12 @@ object Archive {
         /** Rides merged in Avinox Ride, left out because the rides they were made from are on the phone. */
         val merged: Int = 0,
     ) {
-        val message: String get() = error ?: buildString {
+        val message: String get() = error?.let { if (stored > 0) "$it $stored new ${if (stored == 1) "ride was" else "rides were"} imported before that." else it } ?: buildString {
             append(if (stored == 1) "1 new ride" else "$stored new rides")
             if (updated > 0) append(", $updated updated")
             if (same > 0) append(", $same already on the phone")
             if (merged > 0) append(", $merged merged ${if (merged == 1) "ride" else "rides"} left out (separate rides are on the phone)")
-            if (skipped > 0) append(", $skipped files not read")
+            if (skipped > 0) append(", $skipped ${if (skipped == 1) "file" else "files"} not read")
         }
     }
 
@@ -134,7 +136,10 @@ object Archive {
         ExportResult(rides, tracks, fits)
     }
 
-    suspend fun import(context: Context, input: InputStream, store: LocalStore = LocalStore(context)): ImportResult = withContext(Dispatchers.IO) {
+    /** One import at a time: they share a folder for the merged rides. */
+    private val importing = Mutex()
+
+    suspend fun import(context: Context, input: InputStream, store: LocalStore = LocalStore(context)): ImportResult = importing.withLock { withContext(Dispatchers.IO) {
         var stored = 0
         var updated = 0
         var same = 0
@@ -209,6 +214,8 @@ object Archive {
             val why = if (e.message?.contains("path", ignoreCase = true) == true) "The file has an entry with an unsafe name; nothing more was read."
                 else "Not a readable zip file."
             return@withContext ImportResult(stored, updated, same, skipped, null, why)
+        } catch (e: java.io.EOFException) {
+            return@withContext ImportResult(stored, updated, same, skipped, null, "The zip file is incomplete.")
         } finally {
             laterDir.deleteRecursively()
         }
@@ -218,7 +225,7 @@ object Archive {
         // Only for rides this file brought: one split on this phone since then stays split.
         Merges(store).restore(groups) { g -> g.rides.any { (g.serial to it) in new } }
         ImportResult(stored, updated, same, skipped, settings?.takeIf { it.any }, merged = merged)
-    }
+    } }
 
     /** Applies settings read from a file (after the user confirmed). */
     fun applySettings(context: Context, s: Settings) {
