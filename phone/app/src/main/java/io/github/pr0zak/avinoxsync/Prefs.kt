@@ -178,6 +178,11 @@ class Prefs(context: Context) {
         get() = sp.getString("ha_url", "") ?: ""
         set(v) = sp.edit().putString("ha_url", v).apply()
 
+    /** True when the values go to the Avinox plugin, false when through Mobile App. */
+    var haPlugin: Boolean
+        get() = sp.getBoolean("ha_plugin", false)
+        set(v) = sp.edit().putBoolean("ha_plugin", v).apply()
+
     /** The sensors Home Assistant has from this phone (JSON: ID to definition). */
     var haSensors: String
         get() = sp.getString("ha_sensors", "{}") ?: "{}"

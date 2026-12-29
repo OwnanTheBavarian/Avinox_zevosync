@@ -78,6 +78,41 @@ class HomeAssistantTest {
         assertNull(Reading.of(""))
     }
 
+    @Test fun message_for_the_plugin() {
+        val at = java.time.Instant.parse("2026-11-26T09:20:00Z").toEpochMilli()
+        val m = HomeAssistant.message(JSONObject(latest.toString()).put("serial", "S1"), Reading(at, true, 80, 1_234_567, 98, 31), -1, 0)
+        assertEquals("S1", m.getJSONObject("bike").getString("serial"))
+        val s = m.getJSONObject("status")
+        assertEquals("the newer of the two times", "2026-11-26T09:20:00Z", s.getString("at"))
+        assertEquals(66, s.getInt("battery_pct"))
+        assertEquals(true, s.get("charging"))
+        assertEquals(98, s.getInt("battery_health_pct"))
+        assertEquals(1234.567, s.getDouble("odometer_km"), 1e-9)
+        val r = m.getJSONObject("last_ride")
+        assertEquals(33, r.getInt("battery_used_pct"))
+        assertEquals(4170.0, r.getDouble("moving_time_s"), 0.0)
+        assertFalse("not known, so left out", r.has("avg_heart_rate"))
+    }
+
+    @Test fun message_clears_charging_when_the_reading_is_older_than_the_battery_level() {
+        val old = Reading(java.time.Instant.parse("2026-11-26T07:00:00Z").toEpochMilli(), true, 80, null)
+        val s = HomeAssistant.message(latest, old, -1, 0).getJSONObject("status")
+        assertTrue(s.isNull("charging") && s.has("charging"))
+        assertEquals(80, s.getInt("charge_limit_pct"))
+    }
+
+    @Test fun message_without_rides_or_readings_is_empty() {
+        assertEquals(setOf("format"), HomeAssistant.message(null, null, -1, 0).keySet())
+        assertEquals(42, HomeAssistant.message(null, null, 42, 1_700_000_000_000).getJSONObject("status").getInt("battery_pct"))
+    }
+
+    @Test fun answers_of_the_plugin() {
+        assertNull(HomeAssistant.pluginError(Reply(200, """{"ok": true, "taken": []}""")))
+        assertEquals(HomeAssistant.NOT_KNOWN, HomeAssistant.pluginError(Reply(200, "")))
+        assertTrue("status.at is missing" in HomeAssistant.pluginError(Reply(400, """{"ok": false, "error": "status.at is missing"}"""))!!)
+        assertTrue("502" in HomeAssistant.pluginError(Reply(502, "<html>"))!!)
+    }
+
     /** Answers like Home Assistant 2026.12 does. */
     private class Fake(val sensors: MutableMap<String, Any?> = mutableMapOf(), val removed: Boolean = false) {
         val calls = mutableListOf<String>()

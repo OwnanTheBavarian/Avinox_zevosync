@@ -21,8 +21,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Shows the bike in Home Assistant as a device with sensors, through the
- * interface of Home Assistant's own phone app (its `mobile_app` integration).
+ * Shows the bike in Home Assistant as a device with sensors. With the Avinox
+ * plugin installed there, the values go to it in the plugin's own format
+ * ([message]) and the plugin makes the sensors. Without it, they go through the
+ * interface of Home Assistant's own phone app (its `mobile_app` integration)
+ * and this app defines the [sensors].
  *
  * Adding the device needs a sign-in ([HomeAssistantSignIn]) or an access token,
  * once; neither is kept. Home Assistant answers with a webhook ID, and later requests need only that. The
@@ -56,12 +59,18 @@ object HomeAssistant {
     }
 
     /** What the bike last reported over Bluetooth, kept until the next sync sends it. */
-    data class Reading(val at: Long, val charging: Boolean, val chargeLimit: Int?, val odometerM: Long?) {
+    data class Reading(val at: Long, val charging: Boolean, val chargeLimit: Int?, val odometerM: Long?,
+        val health: Int? = null, val cycles: Int? = null,
+    ) {
         fun json(): String = JSONObject().put("at", at).put("charging", charging)
-            .putOpt("limit", chargeLimit).putOpt("odometer_m", odometerM).toString()
+            .putOpt("limit", chargeLimit).putOpt("odometer_m", odometerM)
+            .putOpt("health", health).putOpt("cycles", cycles).toString()
 
-        /** This reading, with the limit and odometer of [old] where it has none. */
-        fun over(old: Reading?) = copy(chargeLimit = chargeLimit ?: old?.chargeLimit, odometerM = odometerM ?: old?.odometerM)
+        /** This reading, with the values of [old] that it does not have, except charging. */
+        fun over(old: Reading?) = copy(
+            chargeLimit = chargeLimit ?: old?.chargeLimit, odometerM = odometerM ?: old?.odometerM,
+            health = health ?: old?.health, cycles = cycles ?: old?.cycles,
+        )
 
         companion object {
             fun of(json: String): Reading? = runCatching {
@@ -70,6 +79,8 @@ object HomeAssistant {
                     o.getLong("at"), o.getBoolean("charging"),
                     if (o.has("limit")) o.getInt("limit") else null,
                     if (o.has("odometer_m")) o.getLong("odometer_m") else null,
+                    if (o.has("health")) o.getInt("health") else null,
+                    if (o.has("cycles")) o.getInt("cycles") else null,
                 )
             }.getOrNull()
         }
@@ -94,9 +105,6 @@ object HomeAssistant {
         val noRides = latest == null && liveBattery in 0..100 && liveAt > 0
         val odometer = listOfNotNull(reading?.odometerM?.let { it / 1000.0 }, num(latest, "odometer_km")).maxOrNull()
         val perKm = num(ride, "battery_pct_per_km")
-        // Only a merged ride has its battery use in the summary, as it may have been charged in the pause.
-        val used = whole(ride, "battery_used_pct")
-            ?: whole(ride, "battery_start")?.let { b0 -> whole(ride, "battery_end")?.let { b0 - it } }
         return listOf(
             Sensor("battery", "Battery", if (noRides) liveBattery.toLong() else whole(latest, "battery_pct"),
                 "mdi:battery", "%", "battery", "measurement"),
@@ -112,7 +120,7 @@ object HomeAssistant {
             Sensor("ride_moving_time", "Last ride moving time", num(ride, "moving_time_s")?.let { Math.round(it / 60) },
                 "mdi:timer-outline", "min", "duration"),
             Sensor("ride_climb", "Last ride climb", num(ride, "ascent_m"), "mdi:elevation-rise", "m", "distance"),
-            Sensor("ride_battery", "Last ride battery used", used, "mdi:battery-minus", "%"),
+            Sensor("ride_battery", "Last ride battery used", batteryUsed(ride), "mdi:battery-minus", "%"),
             Sensor("ride_battery_per_distance", if (metric) "Last ride battery per km" else "Last ride battery per mile",
                 perKm?.let { round(if (metric) it else it * Units.KM_PER_MI, 2) },
                 "mdi:battery-clock-outline", if (metric) "%/km" else "%/mi"),
@@ -120,6 +128,68 @@ object HomeAssistant {
             Sensor("ride_power", "Last ride pedaling power", whole(ride, "avg_rider_power_w"), "mdi:lightning-bolt", "W", "power"),
             Sensor("ride_motor_power", "Last ride motor power", whole(ride, "avg_motor_power_w"), "mdi:engine", "W", "power"),
         )
+    }
+
+    /** A charging reading further than this from the status's time does not belong to it. */
+    private const val SAME_TIME_MS = 5 * 60_000L
+
+    /**
+     * The values as the Avinox plugin takes them (docs/FORMAT.md in its repo), always
+     * metric. What is not known is left out, so another source's value stays.
+     */
+    internal fun message(latest: JSONObject?, reading: Reading?, liveBattery: Int, liveAt: Long): JSONObject {
+        fun iso(ms: Long) = java.time.Instant.ofEpochSecond(ms / 1000).toString()
+        fun time(o: JSONObject?, k: String): String? = o?.optString(k)?.takeIf { it.isNotEmpty() && !o.isNull(k) }
+        fun ms(t: String?) = t?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+        fun num(o: JSONObject?, k: String): Double? = o?.optDouble(k)?.takeIf { it.isFinite() }
+        val out = JSONObject().put("format", 1)
+        time(latest, "serial")?.let { out.put("bike", JSONObject().put("serial", it)) }
+
+        val batteryAt = if (latest != null) ms(time(latest, "battery_at")) else liveAt.takeIf { liveBattery in 0..100 } ?: 0L
+        val battery = if (latest != null) num(latest, "battery_pct")?.toInt() else liveBattery.takeIf { it in 0..100 }
+        val at = maxOf(batteryAt, reading?.at ?: 0L)
+        if (at > 0) out.put("status", JSONObject().put("at", iso(at)).apply {
+            putOpt("battery_pct", battery)
+            // Null, not left out: an earlier "charging" must not stay with a newer time.
+            put("charging", reading?.takeIf { at - it.at <= SAME_TIME_MS }?.charging ?: JSONObject.NULL)
+            putOpt("charge_limit_pct", reading?.chargeLimit)
+            putOpt("battery_health_pct", reading?.health)
+            putOpt("charge_cycles", reading?.cycles)
+            putOpt("odometer_km", listOfNotNull(reading?.odometerM?.let { it / 1000.0 }, num(latest, "odometer_km")).maxOrNull())
+        })
+
+        val ride = latest?.optJSONObject("last_ride")
+        time(ride, "start")?.let { start ->
+            out.put("last_ride", JSONObject().put("start", start).apply {
+                putOpt("distance_km", num(ride, "distance_km"))
+                putOpt("moving_time_s", num(ride, "moving_time_s"))
+                putOpt("climb_m", num(ride, "ascent_m"))
+                putOpt("battery_used_pct", batteryUsed(ride)?.takeIf { it >= 0 })
+                putOpt("avg_heart_rate", num(ride, "avg_heart_rate"))
+                putOpt("avg_pedaling_power_w", num(ride, "avg_rider_power_w"))
+                putOpt("avg_motor_power_w", num(ride, "avg_motor_power_w"))
+            })
+        }
+        return out
+    }
+
+    /** Only a merged ride has its battery use in the summary, as it may have been charged in the pause. */
+    private fun batteryUsed(ride: JSONObject?): Long? {
+        fun whole(k: String): Long? = ride?.optDouble(k)?.takeIf { it.isFinite() }?.let { Math.round(it) }
+        return whole("battery_used_pct") ?: whole("battery_start")?.let { b0 -> whole("battery_end")?.let { b0 - it } }
+    }
+
+    /** Null when the plugin took a message, else what happened. */
+    internal fun pluginError(r: Reply): String? {
+        if (r.code == 410 || (r.code in 200..299 && r.body.isBlank())) return NOT_KNOWN
+        val o = runCatching { JSONObject(r.body) }.getOrNull()
+        return when {
+            r.code == 200 && o?.optBoolean("ok") == true -> null
+            r.code == 400 && o != null && o.optString("error").isNotEmpty() ->
+                "Home Assistant did not accept the values: ${o.optString("error")}."
+            r.code == 200 -> "The answer is not from Home Assistant."
+            else -> "Home Assistant answered HTTP ${r.code}."
+        }
     }
 
     /** An HTTP answer; [body] is empty when there was none. */
@@ -177,7 +247,7 @@ object HomeAssistant {
     /** Keeps what the bike reports for the next [run]. */
     fun onLive(context: Context, live: BikeBle.Live) {
         val prefs = Prefs(context)
-        prefs.haReading = Reading(live.at, live.charging, live.chargeLimit, live.odometerM).over(Reading.of(prefs.haReading)).json()
+        prefs.haReading = Reading(live.at, live.charging, live.chargeLimit, live.odometerM, live.batteryHealth, live.chargeCycles).over(Reading.of(prefs.haReading)).json()
     }
 
     /** Sends the bike's and the last ride's values. Null when that worked, else what happened. */
@@ -186,21 +256,30 @@ object HomeAssistant {
             val prefs = Prefs(context)
             val hook = SecretStore(context).get(SecretStore.HA_WEBHOOK)
             if (prefs.haUrl.isEmpty() || hook == null) return@withLock "Not connected."
+            val url = "${prefs.haUrl}/api/webhook/$hook"
+            val latest = LocalApi(context).latest(prefs)
+            val reading = Reading.of(prefs.haReading)
+            if (prefs.haPlugin) {
+                val body = message(latest, reading, prefs.lastLiveBattery, prefs.lastLiveAt)
+                return@withLock request { pluginError(http(url, null, body)) }.also { noteResult(prefs, it) }
+            }
             val list = sensors(
-                LocalApi(context).latest(prefs), Reading.of(prefs.haReading),
-                prefs.lastLiveBattery, prefs.lastLiveAt, Units.metric, System.currentTimeMillis(),
+                latest, reading, prefs.lastLiveBattery, prefs.lastLiveAt, Units.metric, System.currentTimeMillis(),
             )
             val known = runCatching { JSONObject(prefs.haSensors) }.getOrDefault(JSONObject())
-            val url = "${prefs.haUrl}/api/webhook/$hook"
             val error = request {
                 val sent = send(list, known) { http(url, null, it) }
                 prefs.haSensors = sent.registered.toString()
                 sent.error
             }
-            if (error == null) prefs.haSentAt = System.currentTimeMillis()
-            prefs.haError = error.orEmpty()
+            noteResult(prefs, error)
             error
         }
+    }
+
+    private fun noteResult(prefs: Prefs, error: String?) {
+        if (error == null) prefs.haSentAt = System.currentTimeMillis()
+        prefs.haError = error.orEmpty()
     }
 
     /** Connects with an access [token] made in Home Assistant. It is used here only and not saved. */
@@ -237,7 +316,13 @@ object HomeAssistant {
     private suspend fun register(context: Context, base: String, token: String): Outcome = lock.withLock {
         val prefs = Prefs(context)
         var hook: String? = null
+        var plugin = false
         val error = request {
+            when (val p = addToPlugin(base, token, serial(context))) {
+                is Plugin.Added -> { hook = p.hook; plugin = true; return@request null }
+                is Plugin.Failed -> return@request p.why
+                Plugin.None -> {}
+            }
             val r = http("$base/api/mobile_app/registrations", token, registration(prefs.haDeviceId))
             if (r.code == 201) hook = runCatching { JSONObject(r.body).getString("webhook_id") }.getOrNull()
             tokenError(r.code) ?: when {
@@ -249,11 +334,41 @@ object HomeAssistant {
         if (error != null) return@withLock Outcome(false, error)
         SecretStore(context).put(SecretStore.HA_WEBHOOK, hook)
         prefs.haUrl = base
+        prefs.haPlugin = plugin
         prefs.haSensors = "{}"
         prefs.haSentAt = 0
         prefs.haError = ""
         Outcome(true, "Connected.")
     }
+
+    private sealed interface Plugin {
+        data class Added(val hook: String) : Plugin
+        data class Failed(val why: String) : Plugin
+        /** Not installed, or this user may not add devices (that needs an administrator). */
+        data object None : Plugin
+    }
+
+    /**
+     * Adds the bike to the Avinox plugin by filling in its form, which names the webhook to
+     * send to. A bike with the same [serial] there gets this phone as one more source.
+     */
+    private fun addToPlugin(base: String, token: String, serial: String?): Plugin {
+        val flows = "$base/api/config/config_entries/flow"
+        val first = http(flows, token, JSONObject().put("handler", "avinox"))
+        if (first.code == 404 || first.code == 401 || first.code == 403) return Plugin.None
+        val form = runCatching { JSONObject(first.body) }.getOrNull()
+        val id = form?.optString("flow_id").orEmpty()
+        val hook = form?.optJSONObject("description_placeholders")?.optString("webhook_id").orEmpty()
+        if (first.code != 200 || id.isEmpty() || hook.isEmpty()) return Plugin.Failed("The Avinox plugin did not answer as expected (HTTP ${first.code}).")
+        val done = http("$flows/$id", token, JSONObject()
+            .put("name", "Avinox bike").put("source", "ZevoSync on ${Build.MODEL}").putOpt("serial", serial))
+        val o = runCatching { JSONObject(done.body) }.getOrNull()
+        val added = o?.optString("type") == "create_entry" || o?.optString("reason") == "source_added"
+        return if (done.code == 200 && added) Plugin.Added(hook) else Plugin.Failed("The Avinox plugin did not add the bike (HTTP ${done.code}).")
+    }
+
+    private suspend fun serial(context: Context): String? =
+        LocalApi(context).latest(Prefs(context))?.optString("serial")?.takeIf { it.isNotEmpty() }
 
     /** Null when Home Assistant answers at [base], else what happened. */
     internal suspend fun reachable(base: String): String? = withContext(Dispatchers.IO) {
@@ -276,7 +391,10 @@ object HomeAssistant {
         val hook = SecretStore(context).get(SecretStore.HA_WEBHOOK)
         val saved = Prefs(context).haUrl
         val error = if (hook != null && saved.isNotEmpty()) {
-            request {
+            if (Prefs(context).haPlugin) {
+                // A message without values: checked by the plugin, and nothing changes.
+                request { pluginError(http("$saved/api/webhook/$hook", null, JSONObject().put("format", 1))) }
+            } else request {
                 // The answer holds the home's location. Only whether there is one is looked at.
                 val r = http("$saved/api/webhook/$hook", null, JSONObject().put("type", "get_config"))
                 when {

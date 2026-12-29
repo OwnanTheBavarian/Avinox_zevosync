@@ -102,7 +102,7 @@ internal fun HomeAssistantSettings(prefs: Prefs) {
     }
     Spacer(Modifier.height(8.dp))
     if (connected) {
-        Text(prefs.haUrl, style = MaterialTheme.typography.bodyMedium, color = Avx.c.ink2)
+        Text("${prefs.haUrl}, ${if (prefs.haPlugin) "Avinox plugin" else "Mobile App"}", style = MaterialTheme.typography.bodyMedium, color = Avx.c.ink2)
     } else {
         OutlinedTextField(
             value = address, onValueChange = { address = it; result = null },
