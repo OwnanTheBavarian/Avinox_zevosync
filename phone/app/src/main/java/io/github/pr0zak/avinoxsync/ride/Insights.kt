@@ -52,6 +52,8 @@ object Insights {
         val id: Long, val serial: String, val start: Long, val km: Double, val ascentM: Double, val movingS: Int,
         /** Battery used in %, a charge in a pause not counted as saved. */
         val batteryUsed: Int?, val figures: Figures,
+        /** Averages of the ride, as on its page. */
+        val riderW: Double? = null, val motorW: Double? = null, val heartRate: Double? = null,
     ) {
         val compared get() = km >= MIN_KM
     }
@@ -212,7 +214,6 @@ object Insights {
     // ------------------------------------------------------------ the card
 
     private fun f(s: String, vararg a: Any) = String.format(Locale.US, s, *a)
-    private fun signed(v: Int) = if (v > 0) "+$v" else if (v < 0) "−${-v}" else "0"
 
     fun modeName(level: Int) = when (level) { 1 -> "Eco"; 2 -> "Trail"; 3 -> "Turbo"; 4 -> "Auto"; 5 -> "Boost"; else -> "Off" }
 
@@ -316,28 +317,49 @@ object Insights {
 
     // ------------------------------------------------------------ trends
 
+    /** One set of dots with its trend line. */
+    private class Line(val name: String, val color: String, val value: (Entry) -> Double?)
+
+    /** What a chart can show. Charts with more than one have a button for each, named [option]. */
+    private class Kind(
+        val key: String, val option: String, val title: String, val sub: String, val unit: String,
+        /** The smallest change that is called one, and the least the axis covers. */
+        val step: Double, val span: Double, val zero: Boolean, val decimals: Int, vararg val lines: Line,
+    )
+
+    private fun charts(metric: Boolean): List<List<Kind>> {
+        val km = if (metric) 1.0 else 1.609344
+        return listOf(
+            listOf(Kind("battery", "", "Battery used per ${if (metric) "km" else "mile"}", "", "%", 0.1 * km, 2.0, true, 1,
+                Line("Battery", "drain") { e -> e.batteryUsed?.takeIf { it > 0 }?.let { it / e.km * km } })),
+            listOf(Kind("both", "", "Pedaling and motor power", "", "W", 5.0, 20.0, true, 0,
+                Line("Pedaling", "you") { e -> e.riderW.takeIf { share(e) != null } }, Line("Motor", "motor") { e -> e.motorW.takeIf { share(e) != null } })),
+            listOf(
+                Kind("power", "Average", "Pedaling power", "Ride average", "W", 5.0, 20.0, false, 0, Line("Pedaling", "you") { it.riderW }),
+                Kind("best", "Best 5 minutes", "Pedaling power", "Best 5 minutes of each ride", "W", 5.0, 20.0, false, 0, Line("Pedaling", "you") { it.figures.best[1] }),
+            ),
+            listOf(
+                Kind("heart", "Average", "Heart rate", "Ride average", "bpm", 3.0, 20.0, false, 0, Line("Heart rate", "hr") { it.heartRate }),
+                Kind("effort", "Same pedaling power", "Heart rate", "While pedaling at 80–140 W", "bpm", 3.0, 20.0, false, 0, Line("Heart rate", "hr") { it.figures.effortHr }),
+            ),
+        )
+    }
+
+    /** The pedaling part of all power, in %. */
+    private fun share(e: Entry): Double? {
+        val r = e.riderW ?: return null
+        val m = e.motorW ?: return null
+        return if (r + m > 0) r / (r + m) * 100 else null
+    }
+
     private const val SAME = "About the same"
     private fun split(rider: Int) = "$rider% pedaling, ${100 - rider}% motor"
-
-    private class Kind(
-        val key: String, val title: String, val sub: String, val unit: String, val color: String,
-        /** The smallest change that is called one. */
-        val step: Double, val name: String = title, val value: (Entry) -> Double?,
-    )
-
-    private val KINDS = BEST_S.indices.map { i ->
-        Kind("best${BEST_S[i]}", "Highest pedaling power", "${BEST_NAME[i]} average".replaceFirstChar { it.uppercase() }, "W", "you", 5.0, "Highest ${BEST_NAME[i]} pedaling power") { it.figures.best[i] }
-    } + listOf(
-        Kind("heart", "Heart rate during moderate pedaling", "Average while pedaling at 80–140 W", "bpm", "hr", 3.0) { it.figures.effortHr },
-        Kind("share", "Pedaling and motor on climbs", "", "%", "you", 3.0, "Pedaling part on climbs") { it.figures.riderShare?.times(100) },
-        Kind("cadence", "Slow pedaling on climbs", "Part of climbing time below 60 rpm", "%", "gear", 4.0) { it.figures.lowCadence?.times(100) },
-    )
 
     /**
      * Every trend over [range] ("90", "year" or "all"). A direction is only given with ten rides or
      * more, and when the first and last third differ by more than their spread explains.
      */
-    fun trends(all: List<Entry>, range: String, now: Long, zone: ZoneId): Map<String, Any?> {
+    fun trends(all: List<Entry>, range: String, now: Long, zone: ZoneId, metric: Boolean): Map<String, Any?> {
         val rides = all.sortedBy { it.start }
         val today = Instant.ofEpochSecond(now).atZone(zone).toLocalDate()
         val from = when (range) {
@@ -347,58 +369,51 @@ object Insights {
         }
         val compared = rides.filter { it.compared }
         val shown = compared.filter { it.start >= from }
-        val against = againstUsual(compared)
-        val battery = Kind("battery", "More or less battery than usual", "For the distance and climbing", "%", "drain", 6.0, "Battery used compared with usual") { against[it.id] }
-        val changed = ArrayList<Map<String, Any?>>()
-        val same = ArrayList<Map<String, Any?>>()
-        val series = (KINDS + battery).mapNotNull { k ->
-            if (compared.none { k.value(it) != null }) return@mapNotNull null // never recorded, e.g. no heart-rate strap
-            val pts = shown.mapNotNull { e -> k.value(e)?.let { e to it } }
-            val signs = k.key == "battery"
-            val text = { v: Double -> if (signs) signed(v.roundToInt()) else "${v.roundToInt()}" }
-            val best = k.key.startsWith("best")
-            val c = change(pts.map { it.second }, k.step)
-            val unit = if (k.unit == "%") "%" else " ${k.unit}"
-            if (c != null && (!best || k.key == "best300")) {
-                val what = when { c.up == null -> null; c.up -> "Up"; else -> "Down" }
-                if (what == null) same += linkedMapOf("name" to k.name, "text" to SAME) else changed += linkedMapOf("name" to k.name,
-                    "text" to "$what from ${text(c.first)}${if (k.unit == "%") "%" else ""} to ${text(c.last)}$unit")
-            }
-            val mean = pts.map { it.second }.takeIf { it.isNotEmpty() }?.average()
-            val big = if (best) pts.maxOfOrNull { it.second } else c?.last ?: mean
-            linkedMapOf(
-                "key" to k.key, "title" to k.title,
-                "sub" to if (k.key == "share" && big != null) split(big.roundToInt()) else k.sub, "unit" to k.unit, "color" to k.color, "signed" to signs,
-                "value" to big?.let(text),
-                "status" to when {
-                    mean == null -> "No data"
-                    best -> "Recent average ${text(c?.last ?: mean)}$unit"
-                    c == null -> if (pts.size == 1) "1 ride" else "Average of ${pts.size} rides"
-                    c.up == null -> SAME
-                    else -> "${if (c.up) "Up" else "Down"} from ${text(c.first)}$unit"
-                },
-                "points" to pts.map { (e, v) -> linkedMapOf("id" to e.id, "t" to e.start, "v" to Py.round(v, 1)) },
-                "line" to line(pts.map { it.second }).map { Py.round(it, 1) },
-                "axis" to axis(pts.map { it.second }, signs),
-            )
+        val summary = ArrayList<Map<String, Any?>>()
+        val charts = charts(metric).mapNotNull { kinds ->
+            // An option nothing was ever recorded for is left out, e.g. heart rate without a strap.
+            val used = kinds.filter { k -> compared.any { e -> k.lines.all { it.value(e) != null } } }
+            if (used.isEmpty()) return@mapNotNull null
+            linkedMapOf("key" to kinds[0].key, "options" to used.mapIndexed { i, k -> option(k, shown, if (i == 0) summary else null) })
         }
         return linkedMapOf(
             "range" to range, "rides" to shown.size, "need" to NEED, "from" to shown.firstOrNull()?.start, "to" to shown.lastOrNull()?.start,
-            "summary" to changed + same, "series" to series, "weeks" to weeks(rides, range, today, zone),
+            "summary" to summary, "charts" to charts, "weeks" to weeks(rides, range, today, zone, metric),
         )
     }
 
-    /** Battery used against the usual for each ride's distance and climb, in %, by ride; from the tenth ride of a bike on. */
-    private fun againstUsual(compared: List<Entry>): Map<Long, Double> {
-        val out = HashMap<Long, Double>()
-        for (bike in compared.filter { (it.batteryUsed ?: 0) > 0 }.groupBy { it.serial }.values) {
-            for (i in NEED until bike.size) {
-                val e = bike[i]
-                val b = battery(bike.subList(maxOf(0, i - USUAL_RIDES), i)) ?: continue
-                out[e.id] = (e.batteryUsed!! / b.expected(e.km, e.ascentM) - 1) * 100
-            }
-        }
-        return out
+    private fun option(k: Kind, shown: List<Entry>, summary: MutableList<Map<String, Any?>>?): Map<String, Any?> {
+        val rides = shown.filter { e -> k.lines.all { it.value(e) != null } }
+        val values = k.lines.map { l -> rides.map { l.value(it)!! } }
+        // Two lines are summed up by the pedaling part of both.
+        val both = k.lines.size > 1
+        val v = if (both) rides.map { share(it)!! } else values[0]
+        val unit = if (both || k.unit == "%") "%" else " ${k.unit}"
+        val text = { x: Double -> f("%.${k.decimals}f", x) }
+        val c = change(v, if (both) 3.0 else k.step)
+        val now = c?.last ?: v.takeIf { it.isNotEmpty() }?.average()
+        val way = c?.up?.let { if (it) "Up" else "Down" }
+        if (c != null) summary?.add(linkedMapOf(
+            "name" to when (k.key) { "both" -> "Pedaling part of all power"; "power" -> "Average pedaling power"; "heart" -> "Average heart rate"; else -> k.title },
+            "text" to if (way == null) SAME else "$way from ${text(c.first)}${unit.takeIf { it == "%" } ?: ""} to ${text(c.last)}$unit"))
+        return linkedMapOf(
+            "key" to k.key, "option" to k.option, "title" to k.title, "unit" to k.unit,
+            "sub" to if (both) now?.let { split(it.roundToInt()) } ?: "" else k.sub,
+            // Two lines have no single number.
+            "value" to if (both) "" else now?.let(text),
+            "status" to when {
+                now == null -> "No data"
+                c == null -> if (v.size == 1) "1 ride" else "Average of ${v.size} rides"
+                way == null -> SAME
+                both -> "Pedaling ${way.lowercase()} from ${text(c.first)}%"
+                else -> "$way from ${text(c.first)}$unit"
+            },
+            "rides" to rides.mapIndexed { i, e -> linkedMapOf("id" to e.id, "t" to e.start, "text" to
+                if (both) "Pedaling ${text(values[0][i])} W, motor ${text(values[1][i])} W" else text(v[i]) + unit) },
+            "lines" to k.lines.mapIndexed { i, l -> linkedMapOf("name" to l.name, "color" to l.color,
+                "dots" to values[i].map { Py.round(it, 2) }, "line" to line(values[i]).map { Py.round(it, 2) }) },
+            "axis" to axis(values.flatten(), k.zero, k.span),
+        )
     }
 
     internal class Change(val first: Double, val last: Double, val up: Boolean?)
@@ -421,39 +436,39 @@ object Insights {
         return v.indices.map { i -> v.subList(maxOf(0, i - h), minOf(v.size, i + h + 1)).average() }
     }
 
-    /** Whole, round ends and steps for [v], at most five lines; with 0 on it when [zero]. At least 20 wide, so small differences look small. */
-    internal fun axis(v: List<Double>, zero: Boolean): Map<String, Any> {
-        val a0 = minOf(v.minOrNull() ?: 0.0, if (zero) 0.0 else Double.MAX_VALUE)
-        val b0 = maxOf(v.maxOrNull() ?: 1.0, if (zero) 0.0 else -Double.MAX_VALUE)
-        val pad = maxOf(0.0, (20 - (b0 - a0)) / 2)
-        val lo = if (a0 >= 0) maxOf(0.0, a0 - pad) else a0 - pad
-        val hi = b0 + pad
-        for (step in listOf(1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000)) {
-            val a = floor(lo / step).toInt() * step
-            var b = ceil(hi / step).toInt() * step
-            if (b == a) b += step
+    /** Round ends and steps for [v], at most five lines; from 0 when [zero]. At least [span] wide, so small differences look small. */
+    internal fun axis(v: List<Double>, zero: Boolean, span: Double): Map<String, Any> {
+        val a0 = if (zero) 0.0 else v.minOrNull() ?: 0.0
+        val b0 = maxOf(v.maxOrNull() ?: 1.0, a0)
+        val pad = maxOf(0.0, (span - (b0 - a0)) / 2)
+        val lo = maxOf(0.0, a0 - pad)
+        val hi = maxOf(b0 + pad, lo + span)
+        for (step in listOf(0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1000.0)) {
+            val a = floor(lo / step) * step
+            val b = ceil(hi / step) * step
             if ((b - a) / step <= 4) return linkedMapOf("lo" to a, "hi" to b, "step" to step)
         }
-        return linkedMapOf("lo" to floor(lo).toInt(), "hi" to ceil(hi).toInt(), "step" to maxOf(1, (hi - lo).toInt()))
+        return linkedMapOf("lo" to floor(lo), "hi" to ceil(hi), "step" to ceil(hi) - floor(lo))
     }
 
-    /** Moving hours per week, Monday first, every week from the first ride in the range to this one. Short rides count too. */
-    private fun weeks(rides: List<Entry>, range: String, today: LocalDate, zone: ZoneId): Map<String, Any?>? {
+    /** Moving hours and distance per week, Monday first, every week from the first ride in the range to this one. Short rides count too. */
+    private fun weeks(rides: List<Entry>, range: String, today: LocalDate, zone: ZoneId, metric: Boolean): Map<String, Any?>? {
         fun monday(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val by = rides.groupBy { monday(Instant.ofEpochSecond(it.start).atZone(zone).toLocalDate()) }
         val last = monday(today)
         val begin = when (range) { "90" -> last.minusWeeks(12); "year" -> monday(today.withDayOfYear(1)); else -> LocalDate.MIN }
         val first = maxOf(by.keys.minOrNull() ?: return null, begin)
-        val hours = (0..ChronoUnit.WEEKS.between(first, last)).map { w ->
-            val d = first.plusWeeks(w)
-            d to by[d].orEmpty().sumOf { it.movingS } / 3600.0
+        val weeks = (0..ChronoUnit.WEEKS.between(first, last)).map { first.plusWeeks(it) }
+        if (weeks.isEmpty()) return null
+        fun option(name: String, unit: String, of: (Entry) -> Double): Map<String, Any?> {
+            val v = weeks.map { by[it].orEmpty().sumOf(of) }
+            // This week is not over yet, so it does not count in the average.
+            return linkedMapOf("option" to name, "unit" to unit, "average" to f("%.1f", v.dropLast(1).ifEmpty { v }.average()), "values" to v.map { Py.round(it, 2) })
         }
-        if (hours.isEmpty()) return null
-        // This week is not over yet, so it does not count in the average.
-        val full = hours.dropLast(1).ifEmpty { hours }
         return linkedMapOf(
-            "average" to f("%.1f", full.map { it.second }.average()),
-            "weeks" to hours.map { (d, h) -> linkedMapOf("start" to d.toString(), "hours" to Py.round(h, 2)) },
+            "starts" to weeks.map { it.toString() },
+            "options" to listOf(option("Hours", "h") { it.movingS / 3600.0 },
+                if (metric) option("Distance", "km") { it.km } else option("Miles", "mi") { it.km / 1.609344 }),
         )
     }
 }

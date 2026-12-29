@@ -80,7 +80,7 @@ fun RidesScreen(m: BikeModel, onRide: (Int) -> Unit) {
     var trendData by remember { mutableStateOf<JSONObject?>(null) }
     var trendFailed by remember { mutableStateOf(false) }
     // Read again when the rides change (a sync, a merge).
-    LaunchedEffect(trends, range, list) {
+    LaunchedEffect(trends, range, list, Units.metric) {
         if (!trends || list == null) return@LaunchedEffect
         if (trendData?.optString("range") != range) trendData = null
         trendFailed = false

@@ -80,7 +80,7 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
         insights.card(id, metric)?.let { json(linkedMapOf("points" to it)) as JSONObject }
 
     /** The trends over "90" days, this "year" or "all" time (`/api/trends`). */
-    suspend fun trends(range: String): JSONObject = json(insights.trends(range)) as JSONObject
+    suspend fun trends(range: String, metric: Boolean): JSONObject = json(insights.trends(range, metric)) as JSONObject
 
     /**
      * Heart-rate zone bounds (bpm where zones 2..5 start): from the Max HR

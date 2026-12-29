@@ -45,19 +45,21 @@ export function insights(r) {
 
 // What /api/trends answers: twelve rides ten days apart, the last one is ride 1.
 export function trends(range) {
-  const to = now - 2 * day, points = (f) => Array.from({ length: 12 }, (_, i) => ({ id: 12 - i, t: to - (11 - i) * 10 * day, v: f(i) }));
-  const one = (key, title, unit, color, axis, f, o = {}) => ({ key, title, sub: `About ${key}`, unit, color, signed: false, value: String(f(11)), status: "About the same",
-    points: points(f), line: points(f).map((p) => p.v), axis, ...o });
+  const to = now - 2 * day, nth = (f) => Array.from({ length: 12 }, (_, i) => f(i));
+  const one = (key, option, title, sub, unit, axis, lines, o = {}) => ({ key, option, title, sub, unit, value: String(lines[0][1](11)), status: "About the same", axis,
+    rides: nth((i) => ({ id: 12 - i, t: to - (11 - i) * 10 * day, text: `${lines[0][1](i)} ${unit}` })),
+    lines: lines.map(([color, f, name]) => ({ name: name || title, color, dots: nth(f), line: nth(f) })), ...o });
+  const w = { lo: 0, hi: 200, step: 50 }, bpm = { lo: 130, hi: 150, step: 10 };
   return { range, rides: 12, need: 10, from: to - 110 * day, to,
-    summary: [{ name: "Highest 5-minute pedaling power", text: "Up from 114 to 126 W" }, { name: "Heart rate during moderate pedaling", text: "About the same" }],
-    series: [
-      one("best30", "Highest pedaling power", "W", "you", { lo: 200, hi: 250, step: 25 }, (i) => 210 + i), one("best300", "Highest pedaling power", "W", "you", { lo: 100, hi: 140, step: 20 }, (i) => 110 + i),
-      one("heart", "Heart rate during moderate pedaling", "bpm", "hr", { lo: 130, hi: 150, step: 10 }, (i) => 138 + (i % 3)),
-      one("share", "Pedaling and motor on climbs", "%", "you", { lo: 20, hi: 50, step: 10 }, (i) => 30 + (i % 4), { sub: "33% pedaling, 67% motor" }),
-      one("cadence", "Slow pedaling on climbs", "%", "gear", { lo: 0, hi: 60, step: 20 }, (i) => 40 - i, { sub: "Part of climbing time below 60 rpm" }),
-      one("battery", "More or less battery than usual", "%", "drain", { lo: -10, hi: 10, step: 5 }, () => 0, { points: [], line: [], value: null, status: "No data" }),
+    summary: [{ name: "Battery used per mile", text: "Up from 2.3% to 3.1%" }, { name: "Average heart rate", text: "About the same" }],
+    charts: [
+      { key: "battery", options: [one("battery", "", "Battery used per mile", "", "%", { lo: 0, hi: 4, step: 1 }, [["drain", (i) => 2 + i / 10]], { status: "Up from 2.3%" })] },
+      { key: "both", options: [one("both", "", "Pedaling and motor power", "25% pedaling, 75% motor", "W", w, [["you", (i) => 90 - 3 * i, "Pedaling"], ["motor", (i) => 125 + 4 * i, "Motor"]], { value: "", status: "Pedaling down from 42%" })] },
+      { key: "power", options: [one("power", "Average", "Pedaling power", "Ride average", "W", w, [["you", (i) => 90 - i]]), one("best", "Best 5 minutes", "Pedaling power", "Best 5 minutes of each ride", "W", w, [["you", (i) => 110 + i]])] },
+      { key: "heart", options: [one("heart", "Average", "Heart rate", "Ride average", "bpm", bpm, [["hr", (i) => 138 + (i % 3)]]),
+        one("effort", "Same pedaling power", "Heart rate", "While pedaling at 80–140 W", "bpm", bpm, [["hr", () => 0]], { rides: [], lines: [{ name: "Heart rate", color: "hr", dots: [], line: [] }], value: null, status: "No data" })] },
     ],
-    weeks: { average: "2.5", weeks: [{ start: "2026-06-01", hours: 2 }, { start: "2026-06-08", hours: 3 }, { start: "2026-06-15", hours: 0 }] } };
+    weeks: { starts: ["2026-06-01", "2026-06-08", "2026-06-15"], options: [{ option: "Hours", unit: "h", average: "2.5", values: [2, 3, 0] }, { option: "Miles", unit: "mi", average: "31.0", values: [24, 38, 0] }] } };
 }
 
 // The page's clock is set to this, so every ride is in the same month.

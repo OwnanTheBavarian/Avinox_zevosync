@@ -150,41 +150,47 @@ class InsightsTest {
         val now = LocalDate.of(2026, 6, 15).atTime(12, 0).atZone(utc).toEpochSecond()
         val rides = (0 until 40).map { i ->
             entry(i, 20, start = now - (400 - 10 * i) * day, f = Insights.Figures(listOf(300.0, 100.0 + i, 90.0), null, 0.35, 0.5))
+                .copy(km = 16.09344, riderW = 100.0 - i, motorW = 100.0 + i)
         } + entry(99, 1, km = 1.0, start = now - 9 * day)
-        val t = Insights.trends(rides, "90", now, utc)
+        val t = Insights.trends(rides, "90", now, utc, false)
         assertEquals(9, t["rides"]) // the short ride is left out
-        val all = Insights.trends(rides, "all", now, utc)
-        val series = (all["series"] as List<Map<String, Any?>>).associateBy { it["key"] }
-        assertNull(series["heart"]) // never recorded
-        val best = series["best300"]!!
-        assertEquals("139", best["value"])
-        assertEquals("Recent average 133 W", best["status"])
-        assertEquals(40, (best["points"] as List<*>).size)
-        assertEquals(40, (best["line"] as List<*>).size)
-        assertEquals("About the same", series["share"]!!["status"])
-        assertEquals("35% pedaling, 65% motor", series["share"]!!["sub"])
-        // Every ride used the same, so from the eleventh on each one is as usual.
-        assertEquals(30, (series["battery"]!!["points"] as List<*>).size)
-        assertEquals("0", series["battery"]!!["value"])
+        val all = Insights.trends(rides, "all", now, utc, false)
+        val charts = (all["charts"] as List<Map<String, Any?>>).associate { it["key"] to it["options"] as List<Map<String, Any?>> }
+        assertEquals(setOf("battery", "both", "power"), charts.keys) // heart rate was never recorded
+        val battery = charts["battery"]!!.single()
+        assertEquals(listOf("Battery used per mile", "2.0", "About the same"), listOf("title", "value", "status").map { battery[it] })
+        val both = charts["both"]!!.single()
+        assertEquals(listOf("34% pedaling, 66% motor", "", "Pedaling down from 47%"), listOf("sub", "value", "status").map { both[it] })
+        assertEquals("Pedaling 61 W, motor 139 W", (both["rides"] as List<Map<String, Any?>>).last()["text"])
+        assertEquals(listOf(40, 40), (both["lines"] as List<Map<String, Any?>>).map { (it["line"] as List<*>).size })
+        assertEquals(listOf("Average", "Best 5 minutes"), charts["power"]!!.map { it["option"] })
+        assertEquals("133" to "Up from 106 W", charts["power"]!![1].let { it["value"] to it["status"] })
         assertEquals(listOf(
-            mapOf("name" to "Highest 5-minute pedaling power", "text" to "Up from 106 to 133 W"),
-            mapOf("name" to "Pedaling part on climbs", "text" to "About the same"),
-            mapOf("name" to "Slow pedaling on climbs", "text" to "About the same"),
-            mapOf("name" to "Battery used compared with usual", "text" to "About the same"),
+            mapOf("name" to "Battery used per mile", "text" to "About the same"),
+            mapOf("name" to "Pedaling part of all power", "text" to "Down from 47% to 34%"),
+            mapOf("name" to "Average pedaling power", "text" to "Down from 94 to 67 W"),
         ), all["summary"])
         val weeks = t["weeks"] as Map<String, Any?>
-        assertEquals(13, (weeks["weeks"] as List<*>).size)
-        val none = Insights.trends(emptyList(), "all", now, utc)
+        assertEquals(13, (weeks["starts"] as List<*>).size)
+        val (hours, miles) = weeks["options"] as List<Map<String, Any?>>
+        assertEquals(listOf("h", "mi"), listOf(hours["unit"], miles["unit"]))
+        // The ride 90 days back is before these weeks. The short ride counts here: 1 km is 0.62 miles.
+        assertEquals(8 * 10 + 0.62, (miles["values"] as List<Double>).sum(), 0.011)
+        // In km a ride of 10 miles uses less per unit.
+        val km = (Insights.trends(rides, "all", now, utc, true)["charts"] as List<Map<String, Any?>>)[0]["options"] as List<Map<String, Any?>>
+        assertEquals("Battery used per km" to "1.2", km[0].let { it["title"] to it["value"] })
+        val none = Insights.trends(emptyList(), "all", now, utc, false)
         assertEquals(0, none["rides"])
         assertNull(none["weeks"])
     }
 
     @Test fun axes_are_round_and_hold_every_value() {
-        for ((v, zero) in listOf(listOf(133.0, 151.0) to false, listOf(-8.0, 5.0) to true, listOf(40.0) to false, emptyList<Double>() to true, listOf(1.0, 980.0) to false)) {
-            val a = Insights.axis(v, zero)
-            val (lo, hi, step) = listOf("lo", "hi", "step").map { a[it] as Int }
-            assertTrue(lo < hi && (hi - lo) % step == 0 && (hi - lo) / step <= 4 && hi - lo >= 10)
-            assertTrue(v.all { it in lo.toDouble()..hi.toDouble() } && (!zero || 0 in lo..hi))
+        for ((v, zero, span) in listOf(Triple(listOf(133.0, 151.0), false, 20.0), Triple(listOf(1.2, 3.4), true, 2.0), Triple(listOf(40.0), false, 20.0),
+            Triple(emptyList(), true, 2.0), Triple(listOf(1.0, 980.0), false, 20.0))) {
+            val a = Insights.axis(v, zero, span)
+            val (lo, hi, step) = listOf("lo", "hi", "step").map { a[it] as Double }
+            assertTrue((hi - lo) % step == 0.0 && (hi - lo) / step in 1.0..4.0 && hi - lo >= span)
+            assertTrue(v.all { it in lo..hi } && (!zero || lo == 0.0))
         }
     }
 

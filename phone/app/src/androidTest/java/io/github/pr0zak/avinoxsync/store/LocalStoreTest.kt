@@ -280,25 +280,24 @@ class LocalStoreTest {
         assertEquals("Needs 10 earlier rides to compare, 2 so far", api.insights(ids[9], metric = false)!!.getJSONArray("points").getJSONObject(0).getString("note"))
         assertNull(api.insights(999_999, metric = false))
 
-        val all = api.trends("all")
+        val all = api.trends("all", metric = false)
         assertEquals(12, all.getInt("rides"))
-        val best = all.getJSONArray("series").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.first { it.getString("key") == "best300" }
-        assertEquals(12, best.getJSONArray("points").length())
-        assertEquals("150", best.getString("value"))
+        val both = all.getJSONArray("charts").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.first { it.getString("key") == "both" }.getJSONArray("options").getJSONObject(0)
+        assertEquals(12, both.getJSONArray("rides").length())
 
         // The figures are kept, so the rides' files are not read again; a damaged file is made again.
         assertTrue(store.insightsFile.exists())
         val raw = store.rawFile(db.rides().ride(ids[11])!!.rawSha256)
         val bytes = raw.readBytes()
         raw.delete()
-        assertEquals(all.toString(), api.trends("all").toString())
+        assertEquals(all.toString(), api.trends("all", metric = false).toString())
         raw.writeBytes(bytes)
         store.insightsFile.writeText("{")
-        assertEquals(all.toString(), api.trends("all").toString())
+        assertEquals(all.toString(), api.trends("all", metric = false).toString())
 
         // Two rides merged count as one.
         assertTrue(Merges(store).merge(ids.take(2)))
-        assertEquals(11, api.trends("all").getInt("rides"))
+        assertEquals(11, api.trends("all", metric = false).getInt("rides"))
         store.insightsFile.delete()
     }
 

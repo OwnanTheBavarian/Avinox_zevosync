@@ -33,8 +33,8 @@ class RideInsights(private val store: LocalStore) {
         Insights.points(e, m, past, metric)
     }
 
-    suspend fun trends(range: String, now: Long = System.currentTimeMillis() / 1000): Map<String, Any?> =
-        withContext(Dispatchers.IO) { Insights.trends(entries(merges.shown()), range, now, ZoneId.systemDefault()) }
+    suspend fun trends(range: String, metric: Boolean, now: Long = System.currentTimeMillis() / 1000): Map<String, Any?> =
+        withContext(Dispatchers.IO) { Insights.trends(entries(merges.shown()), range, now, ZoneId.systemDefault(), metric) }
 
     /** Works out what is missing, so the pages open at once later. */
     suspend fun fill() = withContext(Dispatchers.IO) { entries(merges.shown()); Unit }
@@ -65,7 +65,8 @@ class RideInsights(private val store: LocalStore) {
         val b0 = s.row.batteryStart
         val b1 = s.row.batteryEnd
         return Insights.Entry(s.row.id, s.row.serial, s.row.start, s.row.distanceKm, s.row.ascentM, s.row.movingTimeS,
-            if (b0 != null && b1 != null) b0 - b1 + s.chargedPct else null, f)
+            if (b0 != null && b1 != null) b0 - b1 + s.chargedPct else null, f,
+            s.row.avgRiderPowerW, s.row.avgMotorPowerW, s.row.avgHeartRate)
     }
 
     private fun load(): HashMap<String, Insights.Figures> {

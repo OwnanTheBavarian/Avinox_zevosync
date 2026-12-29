@@ -1655,82 +1655,74 @@ function insightPoint(p, onClick) {
 const TREND_RANGES = [["90", "90 days"], ["year", "This year"], ["all", "All time"]];
 let trendRange = store.get("avinox-trend-range", "90");
 if (!TREND_RANGES.some(([k]) => k === trendRange)) trendRange = "90";
-let trendBest = store.get("avinox-trend-best", "best300");
-const signedText = (v, signed) => `${v < 0 ? "−" : signed && v > 0 ? "+" : ""}${num(Math.abs(v))}`;
+const trendPicks = {}; // the option picked in each chart
 
 async function renderTrends() {
   const asked = trendRange;
-  const t = await api(`/api/trends?range=${asked}`);
+  const t = await api(`/api/trends?range=${asked}&units=${units}`);
   if (!location.hash.startsWith("#/trends") || asked !== trendRange) return; // moved on meanwhile
   setTools(el("div", { class: "pills", role: "group", "aria-label": "Date range" }, TREND_RANGES.map(([k, label]) => el("button", {
     type: "button", "aria-pressed": String(k === trendRange), text: label,
     onclick: () => { trendRange = k; store.set("avinox-trend-range", k); render(); },
   }))));
   const min = units === "mi" ? "2 miles" : "3.2 km";
-  const weeks = t.weeks ? trendCard({ title: "Riding time per week", value: t.weeks.average, unit: "h", status: "Average" },
-    columnChart(t.weeks.weeks.map((w) => {
-      const d = new Date(`${w.start}T12:00:00`);
-      return { value: w.hours, label: `Week of ${shortDate.format(d)}`, tick: shortDate.format(d) };
-    }), { yLabel: "Riding hours per week", fmt: (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${num(v, 1)} h`), height: 170 })) : null;
+  // A chart, with a button for each thing it can show.
+  const picker = (key, options, draw) => {
+    const box = el("div", { class: "trendslot" });
+    const show = () => {
+      const s = options.find((o) => o.option === trendPicks[key]) || options[0];
+      const tools = options.length > 1 ? el("div", { class: "pills", role: "group", "aria-label": "Shown" }, options.map((o) => el("button", {
+        type: "button", "aria-pressed": String(o === s), text: o.option, onclick: () => { trendPicks[key] = o.option; show(); },
+      }))) : null;
+      box.replaceChildren(draw(s, tools));
+    };
+    show();
+    return box;
+  };
+  const weeks = t.weeks ? picker("weeks", t.weeks.options, (s, tools) => trendCard({ title: "Riding per week", value: s.average, unit: s.unit, status: "Average" },
+    columnChart(t.weeks.starts.map((w, i) => {
+      const d = new Date(`${w}T12:00:00`);
+      return { value: s.values[i], label: `Week of ${shortDate.format(d)}`, tick: shortDate.format(d) };
+    }), { yLabel: `Riding per week, ${s.unit}`, fmt: (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${num(v, 1)} ${s.unit}`), height: 170 }), tools)) : null;
   if (!t.rides) {
     view.replaceChildren(...[el("div", { class: "card empty", text: `No rides of ${min} or more in these dates.` }), weeks].filter(Boolean));
     return;
   }
   document.getElementById("sub").textContent = `${t.rides} ${t.rides === 1 ? "ride" : "rides"}. Each dot is a ride. The line is the trend.`;
-  const by = Object.fromEntries(t.series.map((s) => [s.key, s]));
-  const card = (s) => s && trendCard(s, trendChart(s, t));
-  const bestBox = el("div", { class: "trendslot" });
-  const drawBest = () => {
-    const s = by[trendBest] || by.best300 || by.best30;
-    if (!s) return;
-    bestBox.replaceChildren(trendCard(s, trendChart(s, t), el("div", { class: "pills", role: "group", "aria-label": "Averaged over" },
-      [["best30", "30 s"], ["best300", "5 min"], ["best1200", "20 min"]].filter(([k]) => by[k]).map(([k, label]) => el("button", {
-        type: "button", "aria-pressed": String(k === s.key), text: label, onclick: () => { trendBest = k; store.set("avinox-trend-best", k); drawBest(); },
-      })))));
-  };
-  drawBest();
-  const rows = [
-    [bestBox.childElementCount ? bestBox : null, card(by.heart)],
-    [card(by.share), card(by.cadence)],
-    [card(by.battery), weeks],
-  ].map((r) => r.filter(Boolean)).filter((r) => r.length);
+  const cards = t.charts.map((c) => picker(c.key, c.options, (s, tools) => trendCard(s, trendChart(s, t), tools)));
+  if (weeks) cards.push(weeks);
+  const rows = [];
+  while (cards.length) rows.push(cards.splice(0, 2));
   view.replaceChildren(
     el("section", { class: "card trendsum" }, el("h3", { text: asked === "90" ? "Last 90 days" : TREND_RANGES.find(([k]) => k === asked)[1] }),
       t.summary.length ? el("dl", {}, t.summary.map((x) => el("div", {}, el("dt", { text: x.name }), el("dd", { text: x.text }))))
         : el("p", { class: "note", text: `Needs ${t.need} rides to show changes` })),
     ...rows.map((r) => el("div", { class: `trendrow n${r.length}` }, r)),
-    el("p", { class: "note", text: `Rides under ${min} only count toward riding time.` }));
+    el("p", { class: "note", text: `Rides under ${min} only count toward riding per week.` }));
 }
 
 function trendCard(s, chart, tools) {
   return el("section", { class: "card trend" }, el("header", {},
     el("div", { class: "tt" }, el("h3", { text: s.title }), s.sub ? el("p", { class: "isub", text: s.sub }) : null), tools,
-    el("div", { class: "tv" }, el("div", { class: "num" }, s.value ?? "—", s.value == null ? null : el("span", { class: "unit", text: s.unit })), el("p", { class: "isub", text: s.status }))),
+    el("div", { class: "tv" }, el("div", { class: "num" }, s.value ?? "—", !s.value ? null : el("span", { class: "unit", text: s.unit })), el("p", { class: "isub", text: s.status }))),
+    s.lines?.length > 1 && s.rides.length ? el("div", { class: "tkeys" }, s.lines.map((l) => el("span", {}, el("i", { style: `background:${figureColor(l.color)}` }), `${l.name}, ${s.unit}`))) : null,
   chart);
-}
-
-// A ride's value in words, where the number alone does not say what it is.
-function trendReading(key, v) {
-  if (key === "share") return `${v}% pedaling, ${100 - v}% motor`;
-  if (key === "battery") return v ? `${Math.abs(v)}% ${v > 0 ? "more" : "less"} than usual` : "As usual";
-  return null;
 }
 
 // One dot per ride and the trend line. Hover or arrow keys read a ride out, a click opens it.
 function trendChart(s, t, height = 170) {
   const box = el("div", { class: "chart" });
-  if (!s.points.length) { box.append(el("div", { class: "empty", text: "No data in these dates." })); return box; }
-  const unit = s.unit === "%" ? "%" : ` ${s.unit}`;
+  if (!s.rides.length) { box.append(el("div", { class: "empty", text: "No data in these dates." })); return box; }
   const draw = () => {
     const W = Math.max(240, box.clientWidth || 400), H = height, m = { l: 36, r: 6, t: 8, b: 24 };
     const iw = W - m.l - m.r, ih = H - m.t - m.b, { lo, hi, step } = s.axis;
     const x = (at) => m.l + 6 + (t.to > t.from ? (at - t.from) / (t.to - t.from) : 0.5) * (iw - 12);
     const y = (v) => m.t + ih - ((v - lo) / (hi - lo)) * ih;
-    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `${s.title}: ${s.points.length} rides, ${s.status}` });
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `${s.title}: ${s.rides.length} rides, ${s.status}` });
     for (let v = lo; v <= hi; v += step) {
       g.append(svg("line", { class: "gridline", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
       const n = svg("text", { class: "tick", x: m.l - 6, y: y(v) + 4, "text-anchor": "end" });
-      n.textContent = signedText(v, s.signed);
+      n.textContent = num(v, step < 1 ? 1 : 0);
       g.append(n);
     }
     const long = t.to - t.from > 300 * 86400, days = (t.to - t.from) / 86400;
@@ -1741,40 +1733,42 @@ function trendChart(s, t, height = 170) {
       d.textContent = long ? new Date(at * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : shortDate.format(new Date(at * 1000));
       g.append(d);
     }
-    for (const p of s.points) {
-      const c = svg("circle", { class: "tdot", cx: x(p.t), cy: y(p.v), r: 3.2 });
-      c.style.fill = figureColor(s.color);
-      g.append(c);
-    }
-    if (s.line.length === s.points.length) {
-      const l = svg("polyline", { class: "line", points: s.line.map((v, i) => `${x(s.points[i].t)},${y(v)}`).join(" ") });
-      l.style.stroke = figureColor(s.color);
+    for (const line of s.lines) {
+      line.dots.forEach((v, i) => {
+        const c = svg("circle", { class: "tdot", cx: x(s.rides[i].t), cy: y(v), r: 3.2 });
+        c.style.fill = figureColor(line.color);
+        g.append(c);
+      });
+      if (!line.line.length) continue;
+      const l = svg("polyline", { class: "line", points: line.line.map((v, i) => `${x(s.rides[i].t)},${y(v)}`).join(" ") });
+      l.style.stroke = figureColor(line.color);
       g.append(l);
     }
-    const ring = svg("circle", { r: 6, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, visibility: "hidden" });
+    const rings = s.lines.map(() => svg("circle", { r: 6, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, visibility: "hidden" }));
     const hit = svg("rect", { class: "hit", x: m.l, y: m.t, width: iw, height: ih, tabindex: 0, "aria-label": `${s.title}: arrow keys pick a ride, Enter opens it` });
-    g.append(ring, hit);
-    let at = s.points.length - 1;
+    g.append(...rings, hit);
+    let at = s.rides.length - 1;
     const show = (i) => {
       at = i;
-      const p = s.points[i], r = g.getBoundingClientRect(), k = r.width / W;
-      ring.setAttribute("cx", x(p.t)); ring.setAttribute("cy", y(p.v)); ring.setAttribute("visibility", "visible");
-      showTip({ clientX: r.left + x(p.t) * k, clientY: r.top + (y(p.v) - 6) * k }, [[trendReading(s.key, Math.round(p.v)) ?? `${signedText(Math.round(p.v), s.signed)}${unit}`, when(new Date(p.t * 1000).toISOString())]]);
+      const p = s.rides[i], r = g.getBoundingClientRect(), k = r.width / W;
+      rings.forEach((c, j) => { c.setAttribute("cx", x(p.t)); c.setAttribute("cy", y(s.lines[j].dots[i])); c.setAttribute("visibility", "visible"); });
+      const top = Math.min(...s.lines.map((l) => y(l.dots[i])));
+      showTip({ clientX: r.left + x(p.t) * k, clientY: r.top + (top - 6) * k }, [[p.text, when(new Date(p.t * 1000).toISOString())]]);
     };
     const near = (e) => {
       const r = g.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
       let best = 0, d = Infinity;
-      s.points.forEach((p, i) => { const q = Math.hypot(x(p.t) - px, y(p.v) - py); if (q < d) { d = q; best = i; } });
+      for (const l of s.lines) l.dots.forEach((v, i) => { const q = Math.hypot(x(s.rides[i].t) - px, y(v) - py); if (q < d) { d = q; best = i; } });
       return best;
     };
-    const open = (i) => { hideTip(); location.hash = `#/ride/${s.points[i].id}`; };
-    const hide = () => { ring.setAttribute("visibility", "hidden"); hideTip(); };
+    const open = (i) => { hideTip(); location.hash = `#/ride/${s.rides[i].id}`; };
+    const hide = () => { for (const r of rings) r.setAttribute("visibility", "hidden"); hideTip(); };
     hit.addEventListener("pointermove", (e) => show(near(e)));
     hit.addEventListener("click", (e) => open(near(e)));
     hit.addEventListener("focus", () => show(at));
     hit.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft") show(Math.max(0, at - 1));
-      if (e.key === "ArrowRight") show(Math.min(s.points.length - 1, at + 1));
+      if (e.key === "ArrowRight") show(Math.min(s.rides.length - 1, at + 1));
       if (e.key === "Enter") open(at);
     });
     hit.addEventListener("pointerleave", hide);

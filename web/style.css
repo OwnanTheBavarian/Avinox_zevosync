@@ -369,6 +369,8 @@ table.ridetbl tr.msub td.mname { font: 600 13px var(--f-body); }
 .trend .tv { text-align: right; flex: none; }
 .trend .tv .num { font-size: 24px; font-weight: 600; line-height: 1; }
 .trend .pills { flex-wrap: nowrap; margin: -3px 8px 0 0; }
+.trend .tkeys { display: flex; gap: 16px; font-size: 13px; color: var(--ink2); margin: 0 0 6px; }
+.trend .tkeys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .chart .tdot { fill-opacity: .5; }
 
 @media (max-width: 1180px) {
@@ -402,6 +404,7 @@ table.ridetbl tr.msub td.mname { font: 600 13px var(--f-body); }
   .trendsum dl { grid-template-columns: minmax(0, 1fr); }
   .trend > header { flex-wrap: wrap; }
   .trend .pills { order: 3; }
+  .trend > header:has(.pills)::after { content: ""; flex-basis: 100%; order: 2; }
 }
 @media (max-width: 640px) {
   .row2 { grid-template-columns: 1fr; }

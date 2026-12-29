@@ -146,7 +146,7 @@ object Syncer {
 
     /** The trends over "90" days, this "year" or "all" time. Null on a storage error. */
     suspend fun fetchTrends(context: Context, range: String): org.json.JSONObject? =
-        local("trends") { io.github.pr0zak.avinoxsync.store.LocalApi(context).trends(range) }
+        local("trends") { io.github.pr0zak.avinoxsync.store.LocalApi(context).trends(range, Units.metric) }
 
     /** Heart-rate zone bounds (bpm where zones 2..5 start); empty if unknown. */
     suspend fun fetchHrBounds(context: Context): List<Int> =

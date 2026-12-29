@@ -113,7 +113,8 @@ class DashboardServer(
                 }
                 get("/api/trends") {
                     val range = call.request.queryParameters["range"].takeIf { it in setOf("90", "year") } ?: "all"
-                    api(call) { it.trends(range) }
+                    val metric = call.request.queryParameters["units"] == "km"
+                    api(call) { it.trends(range, metric) }
                 }
                 get("/api/latest") { api(call) { it.latest(Prefs(context)) } }
                 get("/api/hr-zones") { api(call) { hrZones() } }

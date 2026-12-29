@@ -235,24 +235,16 @@ internal fun LazyListScope.trends(t: JSONObject?, failed: Boolean, range: String
         }
         return
     }
-    val series = t.getJSONArray("series").objects()
-    val best = series.filter { it.getString("key").startsWith("best") }
     if (t.getInt("rides") == 0) item(key = "trend-none") {
         Text("No rides of ${if (Units.metric) "3.2 km" else "2 miles"} or more in these dates", color = Avx.c.ink2, fontSize = 13.sp,
             modifier = Modifier.padding(vertical = 24.dp).fillMaxWidth(), textAlign = TextAlign.Center)
     } else {
         item(key = "trend-sum") { TrendSummary(t, TREND_RANGES.first { it.first == range }) }
-        if (best.isNotEmpty()) item(key = "trend-best") {
-            var at by rememberSaveable { mutableStateOf(1) }
-            TrendCard(best[at.coerceIn(best.indices)], t, onRide) {
-                Segments(listOf("30 s", "5 min", "20 min").take(best.size), at.coerceIn(best.indices), Modifier.padding(top = 10.dp)) { at = it }
-            }
-        }
-        series.filter { it !in best }.forEach { s -> item(key = "trend-${s.getString("key")}") { TrendCard(s, t, onRide) } }
+        t.getJSONArray("charts").objects().forEach { s -> item(key = "trend-${s.getString("key")}") { TrendCard(s.getJSONArray("options").objects(), t, onRide) } }
     }
     t.optJSONObject("weeks")?.let { w -> item(key = "trend-weeks") { WeeksPanel(w) } }
     if (t.getInt("rides") > 0) item(key = "trend-foot") {
-        Text("Rides under ${if (Units.metric) "3.2 km" else "2 miles"} only count toward riding time.", fontSize = 12.sp, color = Avx.c.mute)
+        Text("Rides under ${if (Units.metric) "3.2 km" else "2 miles"} only count toward riding per week.", fontSize = 12.sp, color = Avx.c.mute)
     }
 }
 
@@ -282,40 +274,43 @@ private fun TrendHead(title: String, sub: String, value: String?, unit: String, 
             if (sub.isNotEmpty()) Text(sub, fontSize = 12.5.sp, color = c.ink2, modifier = Modifier.padding(top = 2.dp))
         }
         Column(Modifier.padding(start = 10.dp), horizontalAlignment = Alignment.End) {
-            if (value != null) Num(value, 24, unit = unit, onBaseline = true) else Text("—", style = AvxType.num(24), color = c.mute)
+            if (value == null) Text("—", style = AvxType.num(24), color = c.mute) else if (value.isNotEmpty()) Num(value, 24, unit = unit, onBaseline = true)
             Text(status, fontSize = 12.5.sp, color = c.ink2)
         }
     }
 }
 
-/** A ride's value in words, where the number alone does not say what it is. */
-private fun reading(key: String, v: Int): String? = when (key) {
-    "share" -> "$v% pedaling, ${100 - v}% motor"
-    "battery" -> if (v == 0) "as usual" else "${abs(v)}% ${if (v > 0) "more" else "less"} than usual"
-    else -> null
+private class Dot(val id: Int, val t: Long, val text: String)
+private class Line(val name: String, val color: Color, val dots: List<Float>, val line: List<Float>)
+
+private fun JSONArray.floats() = (0 until length()).map { getDouble(it).toFloat() }
+
+/** The buttons of a chart that can show more than one thing. */
+@Composable
+private fun Options(options: List<JSONObject>, at: Int, onPick: (Int) -> Unit) {
+    if (options.size > 1) Segments(options.map { it.getString("option") }, at, Modifier.padding(top = 10.dp), onPick)
 }
 
-private class Dot(val id: Int, val t: Long, val v: Float)
-
-/** One figure: a dot per ride and the trend line. A tap picks the nearest ride, which can then be opened. */
+/** One figure, or one of several to pick from: a dot per ride and the trend line. A tap picks the nearest ride, which can then be opened. */
 @Composable
-private fun TrendCard(s: JSONObject, t: JSONObject, onRide: (Int) -> Unit, choice: @Composable () -> Unit = {}) {
+private fun TrendCard(options: List<JSONObject>, t: JSONObject, onRide: (Int) -> Unit) {
     val c = Avx.c
-    val color = c.named(s.getString("color"))
-    val dots = remember(s) { s.getJSONArray("points").objects().map { Dot(it.getInt("id"), it.getLong("t"), it.getDouble("v").toFloat()) } }
-    val line = remember(s) { s.getJSONArray("line").let { a -> (0 until a.length()).map { a.getDouble(it).toFloat() } } }
-    var picked by remember(s) { mutableStateOf<Dot?>(null) }
-    val signed = s.getBoolean("signed")
-    val say = { v: Float -> (if (signed && v > 0) "+" else "") + "%.0f".format(Locale.US, v).replace("-0", "0").replace("-", "−") }
-    val unit = s.getString("unit").let { if (it == "%") "%" else " $it" }
+    var option by rememberSaveable { mutableStateOf(0) }
+    val s = options[option.coerceIn(options.indices)]
+    val dots = remember(s) { s.getJSONArray("rides").objects().map { Dot(it.getInt("id"), it.getLong("t"), it.getString("text")) } }
+    val lines = s.getJSONArray("lines").objects().let { l -> remember(s, c) {
+        l.map { Line(it.getString("name"), c.named(it.getString("color")), it.getJSONArray("dots").floats(), it.getJSONArray("line").floats()) }
+    } }
+    var picked by remember(s) { mutableStateOf<Int?>(null) }
     Panel {
-        TrendHead(s.getString("title"), s.getString("sub"), s.text("value"), s.getString("unit"), s.getString("status"))
-        choice()
+        TrendHead(s.getString("title"), s.getString("sub"), if (s.isNull("value")) null else s.getString("value"), s.getString("unit"), s.getString("status"))
+        Options(options, options.indexOf(s)) { option = it }
         if (dots.isEmpty()) return@Panel
+        if (lines.size > 1) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) { lines.forEach { Key(it.color, "${it.name}, ${s.getString("unit")}") } }
         val ax = s.getJSONObject("axis")
-        val lo = ax.getInt("lo").toFloat()
-        val hi = ax.getInt("hi").toFloat()
-        val step = ax.getInt("step")
+        val lo = ax.getDouble("lo").toFloat()
+        val hi = ax.getDouble("hi").toFloat()
+        val step = ax.getDouble("step").toFloat()
         val t0 = t.getLong("from")
         val t1 = t.getLong("to")
         val measure = rememberTextMeasurer()
@@ -325,54 +320,60 @@ private fun TrendCard(s: JSONObject, t: JSONObject, onRide: (Int) -> Unit, choic
                 .pointerInput(s) {
                     detectTapGestures { p ->
                         val a = area()
-                        val near = dots.minBy { d -> (Offset(a.x(d.t, t0, t1), a.y(d.v, lo, hi)) - p).getDistance() }
-                        picked = near.takeIf { it !== picked && abs(a.x(it.t, t0, t1) - p.x) <= 32.dp.toPx() }
+                        val near = dots.indices.minBy { i -> lines.minOf { (Offset(a.x(dots[i].t, t0, t1), a.y(it.dots[i], lo, hi)) - p).getDistance() } }
+                        picked = near.takeIf { it != picked && abs(a.x(dots[it].t, t0, t1) - p.x) <= 32.dp.toPx() }
                     }
                 },
         ) {
             val a = area()
-            grid(measure, a, lo, hi, step, signed, c)
+            grid(measure, a, lo, hi, step, c)
             dates(measure, a, t0, t1, c)
-            for (d in dots) drawCircle(color.copy(alpha = 0.5f), 3.dp.toPx(), Offset(a.x(d.t, t0, t1), a.y(d.v, lo, hi)))
-            if (line.size == dots.size) {
+            for (l in lines) {
+                l.dots.forEachIndexed { i, v -> drawCircle(l.color.copy(alpha = 0.5f), 3.dp.toPx(), Offset(a.x(dots[i].t, t0, t1), a.y(v, lo, hi))) }
+                if (l.line.isEmpty()) continue
                 val path = Path()
-                line.forEachIndexed { i, v -> val x = a.x(dots[i].t, t0, t1); val y = a.y(v, lo, hi); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
-                drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                l.line.forEachIndexed { i, v -> val x = a.x(dots[i].t, t0, t1); val y = a.y(v, lo, hi); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+                drawPath(path, l.color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
-            picked?.let { d ->
-                val at = Offset(a.x(d.t, t0, t1), a.y(d.v, lo, hi))
+            picked?.let { i -> for (l in lines) {
+                val at = Offset(a.x(dots[i].t, t0, t1), a.y(l.dots[i], lo, hi))
                 drawCircle(c.panel, 7.dp.toPx(), at); drawCircle(c.ink, 5.dp.toPx(), at)
-            }
+            } }
         }
-        picked?.let { d ->
+        picked?.let { dots[it] }?.let { d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${Units.date(d.t * 1000)}: ${reading(s.getString("key"), d.v.roundToInt()) ?: (say(d.v) + unit)}", fontSize = 13.sp, color = c.ink, modifier = Modifier.weight(1f))
+                Text("${Units.date(d.t * 1000)}: ${d.text}", fontSize = 13.sp, color = c.ink, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onRide(d.id) }) { Text("Open ride") }
             }
         }
     }
 }
 
-/** Moving hours per week. */
+/** Hours or distance per week. */
 @Composable
 private fun WeeksPanel(w: JSONObject) {
     val c = Avx.c
-    val weeks = remember(w) { w.getJSONArray("weeks").objects().map { LocalDate.parse(it.getString("start")) to it.getDouble("hours").toFloat() } }
+    var option by rememberSaveable { mutableStateOf(0) }
+    val options = w.getJSONArray("options").objects()
+    val s = options[option.coerceIn(options.indices)]
+    val starts = remember(w) { w.getJSONArray("starts").let { a -> (0 until a.length()).map { LocalDate.parse(a.getString(it)) } } }
+    val values = remember(s) { s.getJSONArray("values").floats() }
     Panel {
-        TrendHead("Riding time per week", "", w.getString("average"), "h", "Average")
-        val top = weeks.maxOf { it.second }
-        val step = listOf(1, 2, 5, 10, 20, 50).first { top / it <= 4 }
+        TrendHead("Riding per week", "", s.getString("average"), s.getString("unit"), "Average")
+        Options(options, options.indexOf(s)) { option = it }
+        val top = values.max()
+        val step = listOf(1, 2, 5, 10, 20, 50, 100, 200, 500).first { top / it <= 4 }
         val hi = maxOf(1, kotlin.math.ceil(top / step).toInt()) * step
         val measure = rememberTextMeasurer()
         val zone = ZoneId.systemDefault()
         Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(136.dp)
-            .semantics { contentDescription = "Riding hours per week, oldest first: " + weeks.joinToString(", ") { "%.1f".format(Locale.US, it.second) } }) {
+            .semantics { contentDescription = "Riding per week in ${s.getString("unit")}, oldest first: " + values.joinToString(", ") { "%.1f".format(Locale.US, it) } }) {
             val a = area()
-            grid(measure, a, 0f, hi.toFloat(), step, false, c)
-            val bw = (a.right - a.left) / weeks.size
+            grid(measure, a, 0f, hi.toFloat(), step.toFloat(), c)
+            val bw = (a.right - a.left) / values.size
             val gap = minOf(4.dp.toPx(), bw * 0.3f)
             val wide = minOf(bw - gap, 24.dp.toPx())
-            weeks.forEachIndexed { i, (_, h) ->
+            values.forEachIndexed { i, h ->
                 if (h <= 0f) return@forEachIndexed
                 val x = a.left + bw * i + (bw - wide) / 2
                 val y = minOf(a.y(h, 0f, hi.toFloat()), a.bottom - 1.dp.toPx())
@@ -382,7 +383,7 @@ private fun WeeksPanel(w: JSONObject) {
                 }
                 drawPath(p, c.accent)
             }
-            dates(measure, a, weeks.first().first.atStartOfDay(zone).toEpochSecond(), weeks.last().first.atStartOfDay(zone).toEpochSecond(), c)
+            dates(measure, a, starts.first().atStartOfDay(zone).toEpochSecond(), starts.last().atStartOfDay(zone).toEpochSecond(), c)
         }
     }
 }
@@ -398,15 +399,13 @@ private fun androidx.compose.ui.unit.Density.area(w: Float, h: Float) = Area(32.
 private fun DrawScope.area() = area(size.width, size.height)
 private fun androidx.compose.ui.input.pointer.PointerInputScope.area() = area(size.width.toFloat(), size.height.toFloat())
 
-private fun DrawScope.grid(m: TextMeasurer, a: Area, lo: Float, hi: Float, step: Int, signed: Boolean, c: AvxColors) {
-    var v = lo
-    while (v <= hi) {
+private fun DrawScope.grid(m: TextMeasurer, a: Area, lo: Float, hi: Float, step: Float, c: AvxColors) {
+    for (i in 0..((hi - lo) / step).roundToInt()) {
+        val v = lo + i * step
         val y = a.y(v, lo, hi)
         drawLine(c.line, Offset(a.left, y), Offset(a.right, y), 1.dp.toPx())
-        val n = v.toInt()
-        val s = m.measure(if (n < 0) "−${-n}" else if (signed && n > 0) "+$n" else "$n", AvxType.mono.copy(fontSize = 11.sp, color = c.mute))
+        val s = m.measure("%.${if (step < 1) 1 else 0}f".format(Locale.US, v), AvxType.mono.copy(fontSize = 11.sp, color = c.mute))
         drawText(s, topLeft = Offset(a.left - 6.dp.toPx() - s.size.width, y - s.size.height / 2f))
-        v += step
     }
 }
 
