@@ -2,7 +2,7 @@ import { test as base, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { detail, merged, plain, rides, sparse, today } from "./rides.mjs";
+import { detail, insights, merged, plain, rides, sparse, today, trends } from "./rides.mjs";
 
 const web = fileURLToPath(new URL("../web/", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png" };
@@ -11,7 +11,8 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 // Any script error or unexpected request to /api fails the test.
 const test = base.extend({
   list: [rides, { option: true }],
-  page: async ({ page, list }, use) => {
+  points: [null, { option: true }],
+  page: async ({ page, list, points }, use) => {
     const problems = [];
     await page.clock.setFixedTime(today);
     page.on("pageerror", (e) => problems.push(String(e)));
@@ -21,6 +22,9 @@ const test = base.extend({
       const p = url.pathname;
       const json = (body, status = 200) => route.fulfill({ status, json: body });
       if (p === "/api/rides") return json({ total: list.length, rides: list });
+      const card = p.match(/^\/api\/rides\/(\d+)\/insights$/);
+      if (card) return json(points ?? insights(list.find((x) => x.id === Number(card[1]))));
+      if (p === "/api/trends") return json(list.length ? trends(url.searchParams.get("range")) : { range: "90", rides: 0, need: 10, from: null, to: null, summary: [], series: [], weeks: null });
       if (p.startsWith("/api/rides/")) {
         const r = list.find((x) => x.id === Number(p.split("/").pop()));
         return r ? json(detail(r, { gps: r !== sparse })) : json({ error: "not found" }, 404);
@@ -83,8 +87,62 @@ test("missing values are shown as a dash, not 0", async ({ page }) => {
   await expect(page.locator("#view")).not.toContainText("NaN");
 });
 
+test("ride insights show the points, and a click marks one on the charts and map", async ({ page }) => {
+  await open(page, `#/ride/${plain.id}`);
+  const points = page.locator(".insight");
+  await expect(points).toHaveCount(3);
+  await expect(points.nth(0)).toContainText("33% battery used, usually 22–30%");
+  await expect(points.nth(1)).toContainText("Motor 64%");
+  await expect(points.nth(2)).toContainText("41Wh/mi");
+  await points.nth(1).click();
+  await expect(points.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".stack .tr.on")).toContainText("Rider");
+  await points.nth(0).click();
+  await expect(points.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('.routebar [data-mode="drain"]')).toHaveAttribute("aria-pressed", "true");
+  await points.nth(0).click();
+  await expect(page.locator(".insight[aria-pressed=true]")).toHaveCount(0);
+});
+
+test("the battery cell makes no comparison of its own", async ({ page }) => {
+  await open(page, `#/ride/${plain.id}`);
+  await expect(strip(page, "Battery per mi")).toContainText("whole ride");
+  await expect(page.locator(".wstrip")).not.toContainText("average");
+});
+
+test.describe("with nothing to compare", () => {
+  test.use({ points: { points: [] } });
+  test("the ride has no insights card", async ({ page }) => {
+    await open(page, `#/ride/${plain.id}`);
+    await expect(page.locator(".uplot").first()).toBeVisible();
+    await expect(page.locator(".insights")).toHaveCount(0);
+  });
+});
+
+test("trends show the summary and a chart per figure, and a dot opens its ride", async ({ page }) => {
+  await open(page, "#/trends");
+  await expect(page.locator(".nav a[aria-current=page]")).toHaveText("Trends");
+  await expect(page.locator("#sub")).toContainText("12 rides");
+  await expect(page.locator(".trendsum")).toContainText("Up from 114 to 126 W");
+  const best = page.locator(".trend").filter({ hasText: "Best effort" });
+  await expect(best.locator(".tdot")).toHaveCount(12);
+  await expect(best.locator(".tv")).toContainText("121");
+  await best.getByRole("button", { name: "30 s" }).click();
+  await expect(best.locator(".tv")).toContainText("221");
+  await expect(page.locator(".trend").filter({ hasText: "Battery use" })).toContainText("No data in these dates.");
+  await expect(page.locator(".trend").filter({ hasText: "Moving time" }).locator(".bar")).toHaveCount(3);
+  await page.getByRole("button", { name: "All time" }).click();
+  await expect(page.locator(".trendsum h3")).toHaveText("All time");
+  await best.locator(".tdot").last().click({ force: true });
+  await expect(page).toHaveURL(/#\/ride\/1$/);
+});
+
 test.describe("with no rides", () => {
   test.use({ list: [] });
+  test("trends say so", async ({ page }) => {
+    await open(page, "#/trends");
+    await expect(page.locator("#view")).toContainText("No rides of 2 miles or more in these dates.");
+  });
   test("the overview still opens", async ({ page }) => {
     await open(page, "#/");
     await expect(page.locator("#view")).not.toBeEmpty();

@@ -66,6 +66,12 @@ The dashboard address and passcode shown are examples.
   speed, assist mode, gear, heart-rate zone, elevation or battery drain,
   synced charts, assist time and battery use per
   stretch.
+- **Ride insights:** a card on each ride with up to three points compared with
+  earlier rides on the same bike, such as battery used for the distance and
+  climbing, the rider's share of climbing work and low cadence on climbs.
+- **Trends:** best effort, heart rate at the same effort, climbing, cadence,
+  second-half power, battery use and moving time across rides, for 90 days,
+  this year or all time.
 - **Bike:** a drawing of the bike with the battery level and temperatures, the
   odometer, battery health, charge cycles, the bike's range estimate in each
   assist mode, the suspension setup, and power on and off.

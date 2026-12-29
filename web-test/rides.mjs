@@ -31,6 +31,34 @@ export function detail(r, { gps = true } = {}) {
   };
 }
 
+// What /api/rides/<id>/insights answers (ride/Insights.kt); times are inside detail()'s series.
+export function insights(r) {
+  const t0 = Date.parse(r.start) / 1000, spans = [[t0 + 600, t0 + 1200]];
+  return { points: [
+    { key: "battery", title: "33% battery used, usually 22–30%", sub: "For this distance and climbing", chart: "drain", spans: [],
+      band: { value: 33, lo: 22, hi: 30, from: 0, to: 45, color: "drain", this: "This ride 33%", usual: "Usual 22–30%" } },
+    { key: "share", title: "Rider did 36% of climbing work", sub: "Usually 40–48%", chart: "power", spans, split: 36 },
+    { key: "modes", title: "Turbo used 71% more than Trail", sub: "Motor energy per mile on similar climbs", chart: "assist", spans,
+      bars: [{ label: "Trail", value: 24, unit: "Wh/mi", color: "assist2" }, { label: "Turbo", value: 41, unit: "Wh/mi", color: "assist3" }] },
+  ] };
+}
+
+// What /api/trends answers: twelve rides ten days apart, the last one is ride 1.
+export function trends(range) {
+  const to = now - 2 * day, points = (f) => Array.from({ length: 12 }, (_, i) => ({ id: 12 - i, t: to - (11 - i) * 10 * day, v: f(i) }));
+  const one = (key, title, unit, color, axis, f, o = {}) => ({ key, title, sub: `About ${key}`, unit, color, signed: false, value: String(f(11)), status: "Steady",
+    points: points(f), line: points(f).map((p) => p.v), axis, ...o });
+  return { range, rides: 12, need: 10, from: to - 110 * day, to,
+    summary: [{ name: "Best 5 minutes", text: "Up from 114 to 126 W" }, { name: "Heart rate at the same effort", text: "Steady" }],
+    series: [
+      one("best30", "Best effort", "W", "you", { lo: 200, hi: 250, step: 25 }, (i) => 210 + i), one("best300", "Best effort", "W", "you", { lo: 100, hi: 140, step: 20 }, (i) => 110 + i),
+      one("heart", "Heart rate at the same effort", "bpm", "hr", { lo: 130, hi: 150, step: 10 }, (i) => 138 + (i % 3)),
+      one("half", "Second-half power", "%", "you", { lo: -15, hi: 5, step: 5 }, (i) => -i, { signed: true, value: "−11" }),
+      one("battery", "Battery use compared with usual", "%", "drain", { lo: -10, hi: 10, step: 5 }, () => 0, { points: [], line: [], value: null, status: "No data" }),
+    ],
+    weeks: { average: "2.5", weeks: [{ start: "2026-06-01", hours: 2 }, { start: "2026-06-08", hours: 3 }, { start: "2026-06-15", hours: 0 }] } };
+}
+
 // The page's clock is set to this, so every ride is in the same month.
 export const today = new Date("2026-06-15T18:00:00Z");
 const now = today.getTime() / 1000;

@@ -22,6 +22,7 @@ import org.json.JSONObject
 class LocalApi(context: Context, private val store: LocalStore = LocalStore(context)) {
     private val dao = store.db.rides()
     private val merges = Merges(store)
+    private val insights = RideInsights(store)
 
     /** Every ride, newest first and merged ones as one, as `/api/rides` lists them. */
     suspend fun rides(): List<JSONObject> = withContext(Dispatchers.IO) {
@@ -73,6 +74,13 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
         )
         json(out) as JSONObject
     }
+
+    /** The ride's insights card, `{points: [...]}` (`/api/rides/{id}/insights`); null when missing or unreadable. */
+    suspend fun insights(id: Long, metric: Boolean): JSONObject? =
+        insights.card(id, metric)?.let { json(linkedMapOf("points" to it)) as JSONObject }
+
+    /** The trends over "90" days, this "year" or "all" time (`/api/trends`). */
+    suspend fun trends(range: String): JSONObject = json(insights.trends(range)) as JSONObject
 
     /**
      * Heart-rate zone bounds (bpm where zones 2..5 start): from the Max HR

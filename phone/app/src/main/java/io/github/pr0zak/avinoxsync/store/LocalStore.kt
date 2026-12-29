@@ -32,6 +32,9 @@ class LocalStore(
 
     fun rawFile(sha: String): File = File(rawDir, "$sha.proto")
 
+    /** Figures worked out from the rides ([RideInsights]); can always be made again. */
+    internal val insightsFile: File get() = File(rawDir.path + "-insights.json")
+
     /**
      * Store one ride file. "stored" for a new ride, "updated" when it
      * replaces an older file of the same ride, "older" when it is a shorter

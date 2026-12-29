@@ -271,6 +271,37 @@ class LocalStoreTest {
     }
     // -----------------------------------------------------------------------
 
+    @Test fun insights_compare_with_earlier_rides_and_are_kept() = runTest {
+        for (i in 0 until 12) store.ingest(ride(900L + i, n = 900, start = 1_760_000_000L + i * 86_400), "a.proto")
+        val api = LocalApi(context, store)
+        val ids = api.rides().map { it.getLong("id") } // newest first
+        val p = api.insights(ids[0], metric = false)!!.getJSONArray("points").getJSONObject(0)
+        assertEquals("8% battery used, usually 8%", p.getString("title"))
+        assertEquals("Comparing needs 10 earlier rides, 2 so far", api.insights(ids[9], metric = false)!!.getJSONArray("points").getJSONObject(0).getString("note"))
+        assertNull(api.insights(999_999, metric = false))
+
+        val all = api.trends("all")
+        assertEquals(12, all.getInt("rides"))
+        val best = all.getJSONArray("series").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.first { it.getString("key") == "best300" }
+        assertEquals(12, best.getJSONArray("points").length())
+        assertEquals("150", best.getString("value"))
+
+        // The figures are kept, so the rides' files are not read again; a damaged file is made again.
+        assertTrue(store.insightsFile.exists())
+        val raw = store.rawFile(db.rides().ride(ids[11])!!.rawSha256)
+        val bytes = raw.readBytes()
+        raw.delete()
+        assertEquals(all.toString(), api.trends("all").toString())
+        raw.writeBytes(bytes)
+        store.insightsFile.writeText("{")
+        assertEquals(all.toString(), api.trends("all").toString())
+
+        // Two rides merged count as one.
+        assertTrue(Merges(store).merge(ids.take(2)))
+        assertEquals(11, api.trends("all").getInt("rides"))
+        store.insightsFile.delete()
+    }
+
     @Test fun stores_once_and_deduplicates() = runTest {
         val data = ride(501)
         assertEquals("stored", store.ingest(data, "a.proto").status)

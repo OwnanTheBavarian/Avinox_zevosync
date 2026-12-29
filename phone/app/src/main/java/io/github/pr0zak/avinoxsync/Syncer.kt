@@ -95,6 +95,14 @@ object Syncer {
             !prefs.bikeDownloads -> Result(0, 0, 0, "bike: downloads off")
             else -> Result(0, 0, 0, "bike: not checked", ok = false)
         }
+        // The figures of new rides for Ride insights and Trends.
+        try {
+            io.github.pr0zak.avinoxsync.store.RideInsights(io.github.pr0zak.avinoxsync.store.LocalStore(context)).fill()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("ZevoSync", "insights failed", e)
+        }
         // New rides to the integrations that are set up.
         try {
             io.github.pr0zak.avinoxsync.integrations.Integrations.runAll(context)
@@ -131,6 +139,14 @@ object Syncer {
     /** One ride with its samples and track. Null when missing or unreadable. */
     suspend fun fetchRide(context: Context, id: Int): org.json.JSONObject? =
         local("ride $id") { io.github.pr0zak.avinoxsync.store.LocalApi(context).ride(id.toLong()) }
+
+    /** One ride's insights card. Null when missing or unreadable. */
+    suspend fun fetchInsights(context: Context, id: Int, metric: Boolean): org.json.JSONObject? =
+        local("insights of ride $id") { io.github.pr0zak.avinoxsync.store.LocalApi(context).insights(id.toLong(), metric) }
+
+    /** The trends over "90" days, this "year" or "all" time. Null on a storage error. */
+    suspend fun fetchTrends(context: Context, range: String): org.json.JSONObject? =
+        local("trends") { io.github.pr0zak.avinoxsync.store.LocalApi(context).trends(range) }
 
     /** Heart-rate zone bounds (bpm where zones 2..5 start); empty if unknown. */
     suspend fun fetchHrBounds(context: Context): List<Int> =

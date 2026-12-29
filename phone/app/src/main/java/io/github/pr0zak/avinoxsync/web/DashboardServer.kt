@@ -106,6 +106,15 @@ class DashboardServer(
                     val id = call.parameters["id"]?.toLongOrNull()
                     api(call) { a -> id?.let { a.ride(it) } }
                 }
+                get("/api/rides/{id}/insights") {
+                    val id = call.parameters["id"]?.toLongOrNull()
+                    val metric = call.request.queryParameters["units"] == "km"
+                    api(call) { a -> id?.let { a.insights(it, metric) } }
+                }
+                get("/api/trends") {
+                    val range = call.request.queryParameters["range"].takeIf { it in setOf("90", "year") } ?: "all"
+                    api(call) { it.trends(range) }
+                }
                 get("/api/latest") { api(call) { it.latest(Prefs(context)) } }
                 get("/api/hr-zones") { api(call) { hrZones() } }
                 get("/api/fields") { api(call) { fields() } }

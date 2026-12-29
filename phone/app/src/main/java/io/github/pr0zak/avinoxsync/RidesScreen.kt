@@ -29,6 +29,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +74,19 @@ internal fun Bar(title: String, subtitle: String? = null, onBack: (() -> Unit)?,
 fun RidesScreen(m: BikeModel, onRide: (Int) -> Unit) {
     val c = Avx.c
     val list = m.rides
+    val context = LocalContext.current
+    var trends by rememberSaveable { mutableStateOf(false) }
+    var range by rememberSaveable { mutableStateOf("90") }
+    var trendData by remember { mutableStateOf<JSONObject?>(null) }
+    var trendFailed by remember { mutableStateOf(false) }
+    // Read again when the rides change (a sync, a merge).
+    LaunchedEffect(trends, range, list) {
+        if (!trends || list == null) return@LaunchedEffect
+        if (trendData?.optString("range") != range) trendData = null
+        trendFailed = false
+        val t = Syncer.fetchTrends(context, range)
+        if (t != null) trendData = t else trendFailed = true
+    }
     PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.fillMaxSize()) {
         when {
             list == null && !m.ridesLoaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -78,12 +98,9 @@ fun RidesScreen(m: BikeModel, onRide: (Int) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "head") {
-                        AppHead("Rides", "%,.0f %s in all".format(rides.sumOf { Units.dist(it.optDouble("distance_km", 0.0)) }, Units.distUnit)
+                        AppHead("Rides", "%,d %s, %,.0f %s in all".format(rides.size, if (rides.size == 1) "ride" else "rides", rides.sumOf { Units.dist(it.optDouble("distance_km", 0.0)) }, Units.distUnit)
                             .takeIf { rides.isNotEmpty() }) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DisplayToggles()
-                                Chip("All time · ${rides.size}", c.ink2, c.panel2, dot = false)
-                            }
+                            Segments(listOf("List", "Trends"), if (trends) 1 else 0) { trends = it == 1 }
                         }
                     }
                     if (list == null) item(key = "err") {
@@ -92,6 +109,11 @@ fun RidesScreen(m: BikeModel, onRide: (Int) -> Unit) {
                     } else if (rides.isEmpty()) item(key = "empty") {
                         Text("No rides yet", color = c.ink2, fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 24.dp).fillMaxWidth(), textAlign = TextAlign.Center)
+                    }
+                    if (trends && rides.isNotEmpty()) {
+                        trends(trendData, trendFailed, range, { range = it }, onRide)
+                        item(key = "end") { Spacer(Modifier.height(16.dp)) }
+                        return@LazyColumn
                     }
                     item(key = "merge") { MergeCard(list) { m.reload() } }
                     months.forEach { (month, rs) ->
