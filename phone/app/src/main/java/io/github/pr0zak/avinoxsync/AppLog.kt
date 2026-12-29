@@ -200,8 +200,9 @@ object AppLog {
     /** Opens the phone's share sheet with a file; false when it could not be opened. */
     fun shareFile(context: Context, title: String, name: String, type: String, data: ByteArray): Boolean = try {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        // A ride file shared earlier holds a route: it does not stay in the cache.
-        dir.listFiles { old -> old.extension == "proto" }?.forEach { it.delete() }
+        // A ride file holds a route, so earlier ones are removed; a recent one may still be being read by the other app.
+        val hourAgo = System.currentTimeMillis() - 3_600_000
+        dir.listFiles { old -> old.extension == "proto" && old.lastModified() < hourAgo }?.forEach { it.delete() }
         val f = File(dir, name)
         f.writeBytes(data)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)

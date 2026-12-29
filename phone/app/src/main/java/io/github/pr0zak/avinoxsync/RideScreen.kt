@@ -221,7 +221,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var fit by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     var fitNote by remember { mutableStateOf<String?>(null) }
-    var askShare by remember { mutableStateOf(false) }
+    var askShare by remember(id) { mutableStateOf(false) }
     val saveFit = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ant.fit")) { uri ->
         val f = fit
         if (uri == null || f == null) return@rememberLauncherForActivityResult

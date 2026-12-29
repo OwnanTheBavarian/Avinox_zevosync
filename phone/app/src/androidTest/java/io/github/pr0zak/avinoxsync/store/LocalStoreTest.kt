@@ -225,6 +225,56 @@ class LocalStoreTest {
         assertEquals(0, store.rebuildIfParserChanged())
     }
 
+    @Test fun a_ride_summarized_again_is_sent_to_the_health_server_again_once() {
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        val thread = Thread {
+            runCatching {
+                while (true) server.accept().use { s ->
+                    val input = s.getInputStream().buffered()
+                    fun line(): String {
+                        val b = StringBuilder()
+                        while (true) { val c = input.read(); if (c < 0 || c == 10) break; if (c != 13) b.append(c.toChar()) }
+                        return b.toString()
+                    }
+                    var length = 0
+                    while (true) {
+                        val l = line()
+                        if (l.isEmpty()) break
+                        if (l.startsWith("Content-Length:", true)) length = l.substringAfter(":").trim().toInt()
+                    }
+                    val body = ByteArray(length)
+                    java.io.DataInputStream(input).readFully(body)
+                    bodies += String(body)
+                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                }
+            }
+        }.apply { start() }
+        val prefs = io.github.pr0zak.avinoxsync.Prefs(context)
+        val before = prefs.healthUrl
+        try {
+            prefs.healthUrl = "http://127.0.0.1:${server.localPort}"
+            kotlinx.coroutines.runBlocking {
+                store.ingest(ride(506), "a.proto")
+                assertEquals(HealthPush.Result(1, 0), HealthPush.run(context, store = store))
+                assertEquals(HealthPush.Result(0, 0), HealthPush.run(context, store = store))
+                // As after an update: an older summary, and a sent list without parser versions.
+                val row = db.rides().ride("TESTSERIAL0001", 506)!!
+                db.openHelper.writableDatabase.execSQL("UPDATE rides SET parser_version = 2, rider_energy_kj = 999")
+                val sent = JSONObject(db.rides().meta(HealthPush.LEDGER)!!).put("TESTSERIAL0001:506", row.rawSha256)
+                db.rides().putMeta(MetaRow(HealthPush.LEDGER, sent.toString()))
+                assertEquals(HealthPush.Result(1, 0), HealthPush.run(context, store = store))
+                assertEquals(HealthPush.Result(0, 0), HealthPush.run(context, store = store))
+            }
+            assertEquals(2, bodies.size)
+            assertEquals(JSONObject(bodies[0]).opt("rider_energy_kj"), JSONObject(bodies[1]).opt("rider_energy_kj"))
+        } finally {
+            prefs.healthUrl = before
+            server.close()
+            thread.join(2_000)
+        }
+    }
+
     @Test fun meta_values() = runTest {
         val dao = db.rides()
         assertNull(dao.meta("hr_max"))
