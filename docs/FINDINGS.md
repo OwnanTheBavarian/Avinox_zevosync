@@ -181,6 +181,10 @@ type `0xC0`:
 | `04` | block number (u32) and up to 256 bytes of the file |
 | `03` | MD5 of the whole file |
 
+The bike sends a few blocks, then waits until the phone acknowledges the highest
+block number up to which it has them all. Acknowledging more often makes the
+download faster; Avinox Ride does it about every 100 ms.
+
 Ride times come from the bike's own clock, which can be wrong. Avinox Ride sets
 it on each connection (`00/4a`); ZevoSync does not.
 

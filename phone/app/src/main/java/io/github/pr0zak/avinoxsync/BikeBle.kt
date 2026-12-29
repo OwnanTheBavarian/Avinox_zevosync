@@ -14,6 +14,8 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -380,6 +382,25 @@ object BikeBle {
         /** Next frame from the bike, or null after [ms] of silence. */
         suspend fun next(ms: Long): Frame? = withTimeoutOrNull(ms) { frames.receiveCatching().getOrNull() }
 
+        /**
+         * Like [next], for the short waits of a download: a frame that arrives just as the time
+         * runs out stays in the queue, where [next] could drop it.
+         */
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        suspend fun nextOrWait(ms: Long): Frame? = select {
+            frames.onReceiveCatching { it.getOrNull() ?: throw ConnectionLost() }
+            onTimeout(ms) { null }
+        }
+
+        /** Asks Android for the fast connection during a download, and for the usual one after it. */
+        fun fast(on: Boolean) {
+            runCatching {
+                gatt?.requestConnectionPriority(
+                    if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED,
+                )
+            }
+        }
+
         /** Sends one request and waits for the bike's reply to it. */
         suspend fun request(set: Int, id: Int, payload: ByteArray, timeoutMs: Long = 3_000, dst: Int = BIKE, attempts: Int = 3): Frame {
             repeat(attempts) { attempt ->
@@ -454,7 +475,7 @@ object BikeBle {
     //   bike 00/2a type 0x20 [01 <u32 size> <u8 len> <name> 01 01 01]  header,
     //        acked with type 0xC0 (same seq) [00 00 01 10 00 01 01]
     //   bike 00/2a type 0x20 [04 <u32 index> <256 bytes>]  chunks; the phone
-    //        acks progress every ~100 ms: type 0xC0 seq 0 [00 <u32 index>]
+    //        acks progress (see AckPacer): type 0xC0 seq 0 [00 <u32 index>]
     //   bike 00/2a type 0x20 [03 <16-byte MD5 of the file>], acked [00]
     private class WrongFile(msg: String) : Exception(msg)
 
@@ -470,9 +491,16 @@ object BikeBle {
         return if (start == 0L || end < start) null else start to end
     }
 
-    // A whole ride: the bike sends about 3.5 KB/s, so a 660 KB ride takes over
-    // 3 minutes. A stall is caught sooner by the 6 s quiet check in download().
+    // A whole ride: at the slowest seen, about 3.5 KB/s, a 660 KB ride takes over
+    // 3 minutes. A stall is caught sooner by the quiet check in download().
     private const val DOWNLOAD_LIMIT_MS = 20 * 60_000L
+
+    // Avinox Ride confirms about every 100 ms. More often is faster: the bike waits for it.
+    private const val ACK_EVERY_MS = 30L
+    // A download fails after this long without anything from the bike, or this long without a
+    // block of the ride while its other messages still come in.
+    private const val QUIET_MS = 6_000L
+    private const val NO_BLOCK_MS = 15_000L
 
     private const val PUSH = 0x20
     private const val ACK = 0xC0
@@ -496,12 +524,29 @@ object BikeBle {
         val chunks = HashMap<Long, ByteArray>()
         var contiguous = -1L          // highest index with every chunk up to it present
         var md5: ByteArray? = null
-        var lastAck = 0L
+        val acks = AckPacer(ACK_EVERY_MS)
+        var heardAt = SystemClock.elapsedRealtime()
+        var fileAt = heardAt
         var lastProg = 0L
         var logged = 0
+        fun ackIfDue() {
+            val now = SystemClock.elapsedRealtime()
+            if (!acks.due(now, contiguous)) return
+            if (s.send(encode(0, 0x00, 0x2a, byteArrayOf(0) + le32(contiguous), type = ACK))) acks.sent(now, contiguous)
+            else acks.notSent(now)
+        }
         while (md5 == null) {
-            val f = s.next(6_000) ?: error("Bike went quiet during ride $ride (${chunks.size} chunks)")
+            val at = SystemClock.elapsedRealtime()
+            val left = minOf(QUIET_MS - (at - heardAt), NO_BLOCK_MS - (at - fileAt))
+            if (left <= 0) error("Bike went quiet during ride $ride (${chunks.size} chunks)")
+            val f = s.nextOrWait(minOf(left, acks.waitMs(at, contiguous) ?: left))
+            if (f == null) {
+                ackIfDue()
+                continue
+            }
+            heardAt = SystemClock.elapsedRealtime()
             if (f.src != BIKE || f.set != 0x00 || f.id != 0x2a || f.type != PUSH || f.payload.isEmpty()) continue
+            fileAt = heardAt
             val p = f.payload
             when (p[0].toInt()) {
                 0x01 -> {
@@ -518,6 +563,7 @@ object BikeBle {
                 0x04 -> {
                     if (size < 0 || p.size < 5) continue
                     chunks[u32(p, 1)] = p.copyOfRange(5, p.size)
+                    acks.onBlock()
                     while (chunks.containsKey(contiguous + 1)) contiguous++
                     // Log every quarter, so a failure shows how far it got and how fast.
                     val total = (size + 255) / 256
@@ -539,11 +585,7 @@ object BikeBle {
                     s.send(encode(f.seq, 0x00, 0x2a, byteArrayOf(0), type = ACK))
                 }
             }
-            val now = System.currentTimeMillis()
-            if (contiguous >= 0 && now - lastAck >= 100) {
-                s.send(encode(0, 0x00, 0x2a, byteArrayOf(0) + le32(contiguous), type = ACK))
-                lastAck = now
-            }
+            if (md5 == null) ackIfDue()
         }
         if (size < 0) error("No file header for ride $ride")
         val out = java.io.ByteArrayOutputStream(size)
@@ -554,7 +596,9 @@ object BikeBle {
         }
         val data = out.toByteArray().copyOf(size)
         val ok = java.security.MessageDigest.getInstance("MD5").digest(data).contentEquals(md5)
-        return Download(ride, name, data, ok, System.currentTimeMillis() - t0)
+        val ms = System.currentTimeMillis() - t0
+        say("ride $ride: ${"%,d".format(size)} bytes in ${ms / 1000} s (${"%.1f".format(size / ms.coerceAtLeast(1).toDouble())} KB/s)")
+        return Download(ride, name, data, ok, ms)
     }
 
     data class FetchResult(
@@ -662,6 +706,7 @@ object BikeBle {
             val todo = (last downTo first).filter(wantRide).take(max)
             say("bike rides $first..$last, fetching $todo")
             val absent = mutableListOf<Long>()
+            if (todo.isNotEmpty()) s.fast(true)
             var pending = false
             for ((idx, ride) in todo.withIndex()) {
                 try {
@@ -717,10 +762,14 @@ object BikeBle {
                 if (left > 0) append(", $left more to check next time")
             }, absent, live)
         } catch (e: kotlinx.coroutines.CancellationException) {
+            // Cancelled mid-download: the bike keeps sending until the connection closes, and
+            // whoever used it next would get those blocks.
+            s.close()
             throw e
         } catch (e: Exception) {
             FetchResult(true, got, failed, "bike: ${e.message}", live = s.lastLive)
         } finally {
+            s.fast(false)
             releaseSession(s)
         }
     }
