@@ -83,6 +83,23 @@ object RideParser {
         return Ride(rideId, start, end, ascent, descent, serial, samples, fileName)
     }
 
+    /**
+     * True for the file Avinox Ride writes when rides are merged in it: its samples have field 5,
+     * which the bike does not write. Throws [FormatException] for a file that is not a ride.
+     */
+    fun isMerged(data: ByteArray): Boolean {
+        if (data.size < HEADER_SIZE_V6 || u32(data, 0) != MAGIC) throw FormatException("not an Avinox cloud ride record")
+        var p = headerSize(data)
+        // Every sample has it; a few are looked at in case the first ones are empty.
+        repeat(10) {
+            if (data.size - p < 4 || !isFrame(u16(data, p))) return false
+            val to = p + 4 + u16(data, p + 2)
+            if (5L in decodeMessage(data, p + 4, minOf(to, data.size))) return true
+            p = to + 2
+        }
+        return false
+    }
+
     private fun isFrame(type: Int) = type == FRAME_TYPE || type == FRAME_TYPE_ALT
 
     /**

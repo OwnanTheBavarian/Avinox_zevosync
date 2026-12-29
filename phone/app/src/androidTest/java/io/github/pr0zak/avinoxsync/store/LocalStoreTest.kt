@@ -217,6 +217,45 @@ class LocalStoreTest {
         assertTrue(r.settings?.suspensionJson != null)
     }
 
+    @Test fun imports_a_ride_explorer_zip_without_counting_merged_rides_twice() = runTest {
+        val t = 1_760_000_000L
+        val one = ride(841, start = t); val two = ride(842, start = t + 900)
+        // Avinox Ride's merged file: both rides' samples under a number of its own.
+        val both = ride(3_000_000_001, n = 1_500, extra = -300, start = t, merged = true)
+        val r = Archive.import(context, java.io.ByteArrayInputStream(
+            zip("ride_rec_-1766000000000.proto" to both, "ride_rec_841.proto" to one, "ride_rec_842.proto" to two)), store)
+        assertEquals(null, r.error)
+        assertEquals(2, r.stored); assertEquals(1, r.merged)
+        assertEquals(setOf(841L, 842L), store.rideIds())
+    }
+
+    @Test fun a_merged_ride_is_kept_when_its_rides_are_missing() = runTest {
+        val t = 1_760_000_000L
+        val both = ride(3_000_000_001, n = 1_500, extra = -300, start = t, merged = true)
+        val r = Archive.import(context, java.io.ByteArrayInputStream(zip("m.proto" to both, "ride_rec_841.proto" to ride(841, start = t))), store)
+        assertEquals(2, r.stored); assertEquals(0, r.merged)
+        assertFalse(java.io.File(context.cacheDir, "import-merged").exists())
+        // The same file again is the ride that is already there.
+        val again = Archive.import(context, java.io.ByteArrayInputStream(zip("m.proto" to both)), store)
+        assertEquals(1, again.same); assertEquals(0, again.merged)
+    }
+
+    @Test fun a_merged_ride_is_not_a_part_of_another() = runTest {
+        // Rides B and C are missing: A and the merged A+B must not pass for all of A+B+C.
+        val t = 1_760_000_000L
+        val ab = ride(3_000_000_001, n = 1_200, start = t, merged = true)
+        val abc = ride(3_000_000_002, n = 1_800, start = t, merged = true)
+        val r = Archive.import(context, java.io.ByteArrayInputStream(zip("a.proto" to ride(851, start = t), "ab.proto" to ab, "abc.proto" to abc)), store)
+        assertEquals(3, r.stored); assertEquals(0, r.merged)
+    }
+
+    @Test fun a_zip_with_only_a_merged_ride_that_is_here_already() = runTest {
+        val t = 1_760_000_000L
+        store.ingest(ride(861, start = t), "a"); store.ingest(ride(862, start = t + 600), "b")
+        val r = Archive.import(context, java.io.ByteArrayInputStream(zip("m.proto" to ride(3_000_000_003, n = 1_200, start = t, merged = true))), store)
+        assertEquals(null, r.error); assertEquals(1, r.merged); assertEquals(0, r.stored)
+    }
+
     @Test fun import_refuses_junk() = runTest {
         val notZip = Archive.import(context, java.io.ByteArrayInputStream(ByteArray(100) { 1 }), store)
         assertTrue(notZip.error != null)
@@ -247,7 +286,7 @@ class LocalStoreTest {
     private fun field(out: ByteArrayOutputStream, n: Int, v: Long) { varint(out, n.toLong() shl 3); varint(out, v) }
 
     /** A ride of [n] seconds at 18 km/h, battery stepping down, HR 120-139. */
-    private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0, gps: Boolean = false, serial: String = "TESTSERIAL0001"): ByteArray {
+    private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0, gps: Boolean = false, serial: String = "TESTSERIAL0001", merged: Boolean = false): ByteArray {
         val h = ByteArray(RideParser.HEADER_SIZE)
         fun le32(p: Int, v: Long) { for (i in 0 until 4) h[p + i] = ((v ushr (8 * i)) and 0xFF).toByte() }
         le32(0, 0xA5A5A5A5L); h[4] = 8; le32(6, rideId); le32(10, start); le32(14, start + n)
@@ -257,6 +296,7 @@ class LocalStoreTest {
         out.write(h)
         for (i in 0 until n + extra) {
             val p = ByteArrayOutputStream()
+            if (merged) field(p, 5, 8)
             field(p, 7, 1800); field(p, 8, 2); field(p, 13, 15000)
             field(p, 23, (i * 5).toLong()); field(p, 51, (120 + i % 20).toLong())
             if (gps) for ((n, v) in listOf(31 to 38.9, 32 to -94.6)) { // standing still, as 64-bit floats

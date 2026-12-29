@@ -84,6 +84,21 @@ class LocalStore(
             }
         }
 
+    /**
+     * True when the rides that make up this file of a merged ride are on the phone: at least two
+     * of the same bike, one after another within its time, with as many samples together (a few
+     * may differ). Rides that overlap count once, so another merged ride is not taken for a part.
+     */
+    suspend fun hasPartsOf(merged: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val r = RideParser.parse(merged)
+        val parts = ArrayList<RideRow>()
+        dao.rides()
+            .filter { it.serial == r.serial && it.rideId != r.rideId && it.start >= r.start - 2 && it.end <= r.end + 2 }
+            .sortedWith(compareBy({ it.end }, { -it.start }))
+            .forEach { if (parts.isEmpty() || it.start >= parts.last().end - 2) parts.add(it) }
+        parts.size >= 2 && parts.sumOf { it.sampleCount } >= r.samples.size * 0.98
+    }
+
     /** Ride numbers stored on the phone. */
     suspend fun rideIds(): Set<Long> = dao.rideIds().toSet()
 

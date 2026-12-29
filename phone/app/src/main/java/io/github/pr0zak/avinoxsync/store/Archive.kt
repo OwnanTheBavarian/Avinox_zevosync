@@ -9,6 +9,7 @@ import io.github.pr0zak.avinoxsync.ride.RideStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -28,8 +29,13 @@ import java.util.zip.ZipOutputStream
  *   fit/<date>_<n>.fit     the ride as a FIT activity, for Garmin Connect and
  *                          other apps (ignored on import)
  *
- * Import treats the zip as untrusted: only `meta.json` and `raw/<name>.proto`
- * are read, by name and never written to disk under that name; each entry is
+ * A zip from Ride Explorer has its ride files outside any folder and no
+ * meta.json; it is read too. A ride merged in Avinox Ride is a file of its own
+ * there, next to the rides it was made from, and is left out when those are on
+ * the phone, so the distance is not counted twice.
+ *
+ * Import treats the zip as untrusted: only `meta.json`, `raw/<name>.proto` and
+ * `<name>.proto` are read, by name and never written to disk under that name; each entry is
  * capped at 32 MB, the whole zip at 500 MB and 5,000 entries; every ride file
  * goes through the normal ingest (parsed before anything is stored, merged
  * by content and by bike serial and ride number). Nothing on the phone is
@@ -42,7 +48,7 @@ object Archive {
     private const val MAX_ENTRY = 32L * 1024 * 1024
     private const val MAX_TOTAL = 500L * 1024 * 1024
     private const val MAX_ENTRIES = 5_000
-    private val RAW_NAME = Regex("""^raw/[A-Za-z0-9_.\-]{1,100}\.proto$""")
+    private val RAW_NAME = Regex("""^(raw/)?[A-Za-z0-9_.\-]{1,100}\.proto$""")
 
     data class ExportResult(val rides: Int, val gpx: Int, val fit: Int)
 
@@ -53,11 +59,14 @@ object Archive {
     data class ImportResult(
         val stored: Int, val updated: Int, val same: Int, val skipped: Int,
         val settings: Settings?, val error: String? = null,
+        /** Rides merged in Avinox Ride, left out because the rides they were made from are on the phone. */
+        val merged: Int = 0,
     ) {
         val message: String get() = error ?: buildString {
             append(if (stored == 1) "1 new ride" else "$stored new rides")
             if (updated > 0) append(", $updated updated")
             if (same > 0) append(", $same already on the phone")
+            if (merged > 0) append(", $merged merged ${if (merged == 1) "ride" else "rides"} left out (separate rides are on the phone)")
             if (skipped > 0) append(", $skipped files not read")
         }
     }
@@ -134,6 +143,18 @@ object Archive {
         var groups = emptyList<Merges.Group>()
         val new = HashSet<Pair<String?, Long?>>()
         var sawMeta = false
+        var merged = 0
+        val later = ArrayList<Pair<File, String>>()
+        // Emptied first: an import that was cut short may have left files.
+        val laterDir = File(context.cacheDir, "import-merged").apply { deleteRecursively(); mkdirs() }
+        suspend fun add(bytes: ByteArray, name: String) {
+            val r = store.ingest(bytes, name.removePrefix("raw/"))
+            when (r.status) {
+                "stored" -> { stored++; new.add(r.serial to r.rideId) }
+                "updated" -> updated++
+                else -> same++ // duplicate, or an older shorter copy
+            }
+        }
         var entries = 0
         var total = 0L
         try {
@@ -163,16 +184,23 @@ object Archive {
                         continue
                     }
                     try {
-                        val r = store.ingest(bytes, name.removePrefix("raw/"))
-                        when (r.status) {
-                            "stored" -> { stored++; new.add(r.serial to r.rideId) }
-                            "updated" -> updated++
-                            else -> same++ // duplicate, or an older shorter copy
-                        }
+                        if (RideParser.isMerged(bytes)) {
+                            // Only once the other rides are in is it known whether it is needed.
+                            val f = File.createTempFile("merged", ".proto", laterDir)
+                            later.add(f to name)
+                            f.writeBytes(bytes)
+                        } else add(bytes, name)
                     } catch (e: RideParser.FormatException) {
                         skipped++
                     }
                 }
+            }
+            for ((f, name) in later) try {
+                val bytes = f.readBytes()
+                f.delete()
+                if (store.hasPartsOf(bytes)) merged++ else add(bytes, name)
+            } catch (e: RideParser.FormatException) {
+                skipped++
             }
         } catch (e: BadArchive) {
             return@withContext ImportResult(stored, updated, same, skipped, null, e.message)
@@ -181,13 +209,15 @@ object Archive {
             val why = if (e.message?.contains("path", ignoreCase = true) == true) "The file has an entry with an unsafe name; nothing more was read."
                 else "Not a readable zip file."
             return@withContext ImportResult(stored, updated, same, skipped, null, why)
+        } finally {
+            laterDir.deleteRecursively()
         }
-        if (!sawMeta && stored + updated + same == 0) {
+        if (!sawMeta && stored + updated + same + merged == 0) {
             return@withContext ImportResult(0, 0, 0, skipped, null, "Not an Avinox rides file.")
         }
         // Only for rides this file brought: one split on this phone since then stays split.
         Merges(store).restore(groups) { g -> g.rides.any { (g.serial to it) in new } }
-        ImportResult(stored, updated, same, skipped, settings?.takeIf { it.any })
+        ImportResult(stored, updated, same, skipped, settings?.takeIf { it.any }, merged = merged)
     }
 
     /** Applies settings read from a file (after the user confirmed). */

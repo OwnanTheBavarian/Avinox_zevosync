@@ -91,8 +91,9 @@ The dashboard address and passcode shown are examples.
 - **Merging:** rides recorded one after another, for example before and after a
   break, can be shown as one ride and split again. The originals are kept.
 - **Backup:** a daily copy of all rides in a chosen folder, plus Export and
-  Import of all rides as one zip (with a GPX track per ride). One ride can be
-  saved as a FIT file or shared as the bike's own file.
+  Import of all rides as one zip (with a GPX track per ride). Import also reads
+  the zip of Avinox Ride Explorer. One ride can be saved as a FIT file or shared
+  as the bike's own file.
 - **Integrations:** each ride can go to a health server (a self-hosted health
   tracker) after a sync. Health Connect, Strava, Intervals.icu and a webhook are planned.
 - **Diagnostics:** the app log, and a Debug data page (off by default) with the
