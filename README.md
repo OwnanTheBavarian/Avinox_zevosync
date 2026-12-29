@@ -92,10 +92,10 @@ The dashboard address and passcode shown are examples.
   break, can be shown as one ride and split again. The originals are kept.
 - **Backup:** a daily copy of all rides in a chosen folder, plus Export and
   Import of all rides as one zip (with a GPX track per ride). Import also reads
-  the zip of Avinox Ride Explorer. One ride can be saved as a FIT file or shared
+  the zip of [Avinox Ride Explorer](#works-with). One ride can be saved as a FIT file or shared
   as the bike's own file.
 - **Integrations:** each ride can go to a health server (a self-hosted health
-  tracker) after a sync. Home Assistant can show the bike's battery, range, charging,
+  tracker) after a sync. [Home Assistant](#works-with) can show the bike's battery, range, charging,
   odometer and the last ride as sensors. Health Connect, Strava, Intervals.icu and a webhook are planned.
 - **Diagnostics:** the app log, and a Debug data page (off by default) with the
   values in the bike's Bluetooth messages. Both can be saved as a file, copied as
@@ -106,6 +106,18 @@ integration is set up. Map tiles load from OpenStreetMap. Ask AI questions stay
 on the phone with Gemini Nano, or go to Anthropic with an API key. With Gemini
 Nano, Google's ML Kit sends Google usage data, not the questions
 ([privacy policy](docs/PRIVACY.md)).
+
+## Works with
+
+- **[Avinox (Unofficial) for Home Assistant](https://github.com/Pr0zak/ha-avinox):**
+  shows the bike in Home Assistant with its own device, a card and a dashboard with
+  charts per week. ZevoSync sends it the values after each sync. Its page says how
+  to install it. Without it, Home Assistant shows the bike under Mobile App with
+  fewer sensors.
+- **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/):**
+  an independent website that shows Avinox ride files in the browser. ZevoSync
+  imports its zip, and Share ride file on the ride page saves a ride as the
+  `.proto` file it reads. The file holds the exact route and the bike's serial number.
 
 ## Install
 
@@ -212,7 +224,7 @@ parser improves. The file format and the Bluetooth protocol notes are in
 
 - The `.proto` field map builds on
   [lucad87/avinox-setup-app](https://github.com/lucad87/avinox-setup-app) (MIT)
-  and the community "Avinox Ride Explorer" work.
+  and the community [Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/) work.
 - [uPlot](https://github.com/leeoniya/uPlot) (MIT),
   [Leaflet](https://leafletjs.com/) (BSD-2-Clause),
   [osmdroid](https://github.com/osmdroid/osmdroid) and [Ktor](https://ktor.io/) (Apache-2.0),
