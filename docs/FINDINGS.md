@@ -188,8 +188,18 @@ download faster; Avinox Ride does it about every 100 ms.
 Ride times come from the bike's own clock, which can be wrong. Avinox Ride sets
 it on each connection (`00/4a`); ZevoSync does not.
 
-Avinox Ride also sends the account e-mail in plain text (`07/45`). Do not
-publish captures of its traffic.
+On every connection Avinox Ride also sends `07/45` to `0x05`, and repeats it
+until the bike answers `00 01`. ZevoSync does not send it. The payload is two
+strings, each with its length in one byte in front:
+
+| Part | Content |
+|------|---------|
+| first | a 16-character ID, letters and digits; where it comes from is not known |
+| second | the account e-mail in plain text |
+
+DJI's Osmo cameras pair with the same message, where `00 01` means already
+paired. What the bike does with it at a first pairing is not known. Do not
+publish captures of this traffic: they hold the e-mail.
 
 ## 4. Ride file
 
