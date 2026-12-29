@@ -915,7 +915,7 @@ function ridesTable(rides, zones, { limit = 0, sortable = true } = {}) {
       const mv = g.rides.reduce((a, r) => a + (r.moving_time_s || 0), 0);
       const cl = g.rides.reduce((a, r) => a + (r.ascent_m || 0), 0);
       const buRides = g.rides.filter((r) => r.battery_start != null && r.battery_end != null);
-      const bu = buRides.reduce((a, r) => a + (r.battery_start - r.battery_end), 0);
+      const bu = buRides.reduce((a, r) => a + battUse(r), 0);
       const z = zones ? dominantZone(gids, zones) : null;
       tbody.append(el("tr", { class: "msub" },
         el("td", { class: "mname", text: g.month }),
@@ -927,7 +927,7 @@ function ridesTable(rides, zones, { limit = 0, sortable = true } = {}) {
         el("td", { class: "right", text: (() => {
           const rs = g.rides.filter((r) => r.battery_pct_per_km != null);
           const km = rs.reduce((x, r) => x + r.distance_km, 0);
-          const used = rs.reduce((x, r) => x + (r.battery_start - r.battery_end), 0);
+          const used = rs.reduce((x, r) => x + battUse(r), 0);
           return km > 0 ? num(used / toUnitDist(km), 1) : "—";
         })() }),
         el("td", {}),
@@ -1107,7 +1107,7 @@ async function renderRide(id) {
     stripCell("Distance", dist(r.distance_km), distUnit(), `${dur(r.moving_time_s)} moving`),
     stripCell("Climb", elev(r.ascent_m), elevUnit(), `${elev(r.descent_m)} ${elevUnit()} down`),
     stripCell("Battery", r.battery_start == null || r.battery_end == null ? "—" : `${r.battery_start}→${r.battery_end}`, "%",
-      r.battery_start == null || r.battery_end == null ? "" : `${r.battery_start - r.battery_end}% used`,
+      r.battery_start == null || r.battery_end == null ? "" : `${battUse(r)}% used`,
       r.battery_end != null && r.battery_end <= 20 ? "var(--crit)" : null),
     stripCell(`Battery per ${distUnit()}`, num(rideDrain, 1), "%", drainFoot, "var(--drain)"),
     stripCell("Power, rider and motor", el("span", {},
