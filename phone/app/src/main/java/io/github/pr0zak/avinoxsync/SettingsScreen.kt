@@ -446,6 +446,8 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                     value = healthToken, onValueChange = { healthToken = it; healthNote = null },
                     label = { Text(if (hasHealthToken) "Token (saved; type to replace)" else "Token") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                    // A password field: the keyboard does not suggest or learn the token.
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                 )
                 Spacer(Modifier.height(10.dp))
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -507,6 +509,8 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                 healthNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
                 Hint("Sent after each sync.")
                 Divider()
+                HomeAssistantSettings(prefs)
+                Divider()
                 Text("Planned", style = MaterialTheme.typography.labelLarge, color = Avx.c.ink2)
                 for (i in io.github.pr0zak.avinoxsync.integrations.Integrations.ALL.filter { !it.built }) {
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Top) {
@@ -531,7 +535,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
 
 /** A test's outcome: a check or a warning sign and the sentence. */
 @Composable
-private fun TestResult(o: ConnectionTest.Outcome) = Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun TestResult(o: ConnectionTest.Outcome) = Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Icon(if (o.ok) Icons.Filled.CheckCircle else Icons.Filled.Warning, null, Modifier.size(18.dp), tint = if (o.ok) Avx.c.good else Avx.c.warn)
     Spacer(Modifier.width(6.dp))
     Text(o.message, style = MaterialTheme.typography.bodyMedium)
@@ -583,7 +587,7 @@ private fun StatusLine(ok: Boolean, text: String, pending: Boolean = false, neut
 }
 
 @Composable
-private fun Hint(text: String) = Text(
+internal fun Hint(text: String) = Text(
     text, style = MaterialTheme.typography.bodySmall, color = Avx.c.ink2,
     modifier = Modifier.padding(top = 6.dp),
 )

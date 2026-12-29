@@ -173,6 +173,36 @@ class Prefs(context: Context) {
         get() = sp.getString("ai_engine", "") ?: ""
         set(v) = sp.edit().putString("ai_engine", v).apply()
 
+    /** Home Assistant's address; it is connected when SecretStore also has its webhook ID. */
+    var haUrl: String
+        get() = sp.getString("ha_url", "") ?: ""
+        set(v) = sp.edit().putString("ha_url", v).apply()
+
+    /** The sensors Home Assistant has from this phone (JSON: ID to definition). */
+    var haSensors: String
+        get() = sp.getString("ha_sensors", "{}") ?: "{}"
+        set(v) = sp.edit().putString("ha_sensors", v).apply()
+
+    /** The bike's last reading for Home Assistant (HomeAssistant.Reading as JSON). */
+    var haReading: String
+        get() = sp.getString("ha_reading", "") ?: ""
+        set(v) = sp.edit().putString("ha_reading", v).apply()
+
+    /** When values last reached Home Assistant (epoch ms), 0 = never. */
+    var haSentAt: Long
+        get() = sp.getLong("ha_sent_at", 0L)
+        set(v) = sp.edit().putLong("ha_sent_at", v).apply()
+
+    /** Why the last send to Home Assistant failed, or empty. */
+    var haError: String
+        get() = sp.getString("ha_error", "") ?: ""
+        set(v) = sp.edit().putString("ha_error", v).apply()
+
+    /** A random ID for this phone in Home Assistant, so connecting again does not add a second device. */
+    val haDeviceId: String
+        get() = sp.getString("ha_device_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { sp.edit().putString("ha_device_id", it).commit() }
+
     /** When the last sync finished (epoch ms), 0 = never. */
     var lastSyncAt: Long
         get() = sp.getLong("last_sync_at", 0L)

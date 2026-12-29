@@ -92,7 +92,10 @@ object BikeSync {
             }
         }
         // Feed live status seen during sync to the charging-complete detector.
-        r.live?.let { ChargeNotice.onLive(context, it) }
+        r.live?.let {
+            ChargeNotice.onLive(context, it)
+            io.github.pr0zak.avinoxsync.integrations.HomeAssistant.onLive(context, it)
+        }
         // Gaps in the bike's ride range: never ask for them again.
         if (r.absent.isNotEmpty()) {
             prefs.bikeGaveUp = prefs.bikeGaveUp + r.absent

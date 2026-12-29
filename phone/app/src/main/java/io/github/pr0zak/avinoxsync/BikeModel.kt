@@ -365,7 +365,10 @@ fun rememberBikeModel(active: Boolean, snack: SnackbarHostState): BikeModel {
                 m.prefs.lastLiveBattery = it.batteryPct; m.prefs.lastLiveAt = it.at
                 if (redraw) SyncWidget.refresh(context)
                 // Whether a charge is finished depends on the limit.
-                if (st.complete) ChargeNotice.onLive(context, it)
+                if (st.complete) {
+                    ChargeNotice.onLive(context, it)
+                    io.github.pr0zak.avinoxsync.integrations.HomeAssistant.onLive(context, it)
+                }
             }
         } }
     }
