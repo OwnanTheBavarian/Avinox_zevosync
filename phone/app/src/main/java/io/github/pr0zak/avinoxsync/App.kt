@@ -12,7 +12,8 @@ class App : Application() {
         ThemeMode.choice = Prefs(this).theme
         AppLog.init(this)
         SecretStore(this).dropGitHubSignIn()
-        Prefs(this).retryRefusedRides(io.github.pr0zak.avinoxsync.ride.RideParser.FORMATS)
+        // One more than the formats: up to 0.26.0 a lost connection also counted as a failed ride.
+        Prefs(this).retryRefusedRides(io.github.pr0zak.avinoxsync.ride.RideParser.FORMATS + 1)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching { AppLog.crash(t.name, e) }

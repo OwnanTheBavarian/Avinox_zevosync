@@ -140,7 +140,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             try {
-                WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
+                // Not KEEP: a sync that has just finished can still count as running, and the new
+                // one would be dropped while the app waits for it.
+                WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
             } catch (e: Exception) {
                 SyncState.cancelEnqueue()
                 throw e

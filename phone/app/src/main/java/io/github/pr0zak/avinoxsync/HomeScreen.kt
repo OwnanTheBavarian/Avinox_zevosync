@@ -558,12 +558,13 @@ private fun SyncLine(m: BikeModel) {
     val isOff = bikeMsg == "bike: off"
     val isAway = bikeMsg == "bike: not nearby"
     val isUnchecked = bikeMsg == "bike: not checked"
+    val isCanceled = bikeMsg == "bike: canceled"
     val isFailed = full.contains("Error") || full.contains("Could not") || full.contains("failed") ||
         listOf("bluetooth permission needed", "bluetooth is off",
             "bike: no paired bike", "bike: busy").any { msg.contains(it, ignoreCase = true) } ||
         (bikeMsg != null && !isBikeNonError(bikeMsg))
     // Only the bike's state to report: no new rides and no failure.
-    val bikeStateOnly = (isOff || isAway || isUnchecked) && !isFailed && uploadedCount(msg) == 0
+    val bikeStateOnly = (isOff || isAway || isUnchecked || isCanceled) && !isFailed && uploadedCount(msg) == 0
     // The previous check saw the bike off, but the live connection confirms it is on now.
     val bikeOnNow = bikeOn && bikeStateOnly
     val dot = when {
@@ -581,6 +582,7 @@ private fun SyncLine(m: BikeModel) {
         when {
             at == 0L -> {}
             bikeOnNow -> add("ready to sync")
+            isCanceled -> add(ago(at, m.now))
             bikeStateOnly || isFailed -> add("checked ${ago(at, m.now)}")
             else -> add("synced ${ago(at, m.now)}")
         }

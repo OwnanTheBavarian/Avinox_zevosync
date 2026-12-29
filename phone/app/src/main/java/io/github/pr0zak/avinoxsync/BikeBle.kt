@@ -554,7 +554,7 @@ object BikeBle {
                     val n = p[5].toInt() and 0xFF
                     if (p.size < 6 + n) continue
                     val got = String(p, 6, n, Charsets.US_ASCII)
-                    if (got != want) throw WrongFile("The bike offered another file than $want ($n characters)")
+                    if (got != want) throw WrongFile("The bike offered a different file than $want ($n characters)")
                     size = u32(p, 1).toInt()
                     name = got
                     s.send(encode(f.seq, 0x00, 0x2a, byteArrayOf(0, 0, 1, 0x10, 0, 1, 1), type = ACK))
@@ -708,6 +708,7 @@ object BikeBle {
             val absent = mutableListOf<Long>()
             if (todo.isNotEmpty()) s.fast(true)
             var pending = false
+            var lost = false
             for ((idx, ride) in todo.withIndex()) {
                 try {
                     val stepPrefix = if (todo.size > 1) " (${idx + 1}/${todo.size})" else ""
@@ -749,14 +750,19 @@ object BikeBle {
                     throw e
                 } catch (e: Exception) {
                     say("ride $ride: ${e.message}")
+                    // Not a failure of the ride, nor of those after it: too many failures and a
+                    // ride is never asked for again.
+                    if (e is ConnectionLost || s.closed) { lost = true; break }
                     failed += ride
                 }
             }
             val left = (last downTo first).count(wantRide) - todo.size
             val wanted = todo.size - absent.size - (if (pending) 1 else 0)
-            val live = readLive(s)
+            if (lost && got == 0) return FetchResult(true, 0, failed, LINK_LOST, absent, s.lastLive)
+            val live = if (lost) s.lastLive else readLive(s)
             FetchResult(true, got, failed, buildString {
                 append(if (wanted == 0) "bike: nothing new" else "bike: $got of $wanted ${if (wanted == 1) "ride" else "rides"} downloaded")
+                if (lost) append(", then the connection was lost")
                 if (pending) append(" (newest ride not saved on the bike yet)")
                 if (absent.isNotEmpty()) append(" (${absent.size} not stored on the bike)")
                 if (left > 0) append(", $left more to check next time")
@@ -993,7 +999,7 @@ object BikeBle {
         }
         val l = live ?: return null
         // Read when not charging too: the bike stops at the limit, and that is how a finished charge is recognised.
-        return l.copy(chargeLimit = readChargeLimit(s))
+        return l.copy(chargeLimit = readChargeLimit(s), chargeW = if (l.charging) s.chargeW else null)
     }
 
     enum class Reach { ON, OFF, AWAY }
