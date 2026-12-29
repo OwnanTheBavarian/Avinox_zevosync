@@ -135,11 +135,13 @@ object HomeAssistantSignIn {
 
     private fun answer(socket: Socket, state: String): String? {
         socket.soTimeout = 2_000
+        // For the whole request: another app that sends it slowly must not keep the browser waiting.
+        val until = System.nanoTime() + 3_000_000_000
         val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-        val first = readLine(input) ?: return null
+        val first = readLine(input, until) ?: return null
         // The rest of the request is read too: closing with unread bytes can drop the answer.
         var headers = 0
-        while (headers++ < 100 && !readLine(input).isNullOrEmpty()) { /* not needed */ }
+        while (headers++ < 100 && !readLine(input, until).isNullOrEmpty()) { /* not needed */ }
         val code = codeFrom(first, state)
         val body = if (code != null) PAGE else "Not found"
         val bytes = body.toByteArray()
@@ -154,10 +156,11 @@ object HomeAssistantSignIn {
         return code
     }
 
-    /** One line of at most 8 kB. */
-    private fun readLine(r: java.io.Reader): String? {
+    /** One line of at most 8 kB, read before [until] (System.nanoTime). */
+    private fun readLine(r: java.io.Reader, until: Long): String? {
         val s = StringBuilder()
         while (s.length < 8192) {
+            if (System.nanoTime() > until) throw IOException("too slow")
             val c = r.read()
             if (c < 0) return if (s.isEmpty()) null else s.toString()
             if (c == '\n'.code) return s.toString().trimEnd('\r')

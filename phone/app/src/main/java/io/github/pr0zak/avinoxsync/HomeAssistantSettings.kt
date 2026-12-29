@@ -43,7 +43,7 @@ private const val SEARCH_MS = 15_000L
 /** Settings → Integrations → Home Assistant: sign in once (or use a token), then test, send or disconnect. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeAssistantSettings(prefs: Prefs) {
+internal fun HomeAssistantSettings(prefs: Prefs, shown: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var connected by remember { mutableStateOf(HomeAssistant.connected(context)) }
@@ -79,8 +79,9 @@ internal fun HomeAssistantSettings(prefs: Prefs) {
         return send().let { if (it.ok) ConnectionTest.Outcome(true, "Connected and sent.") else it }
     }
 
-    LaunchedEffect(connected) {
-        if (connected) return@LaunchedEffect
+    // The pager also builds this page while the tab next to it is open; no search then.
+    LaunchedEffect(connected, shown) {
+        if (connected || !shown) return@LaunchedEffect
         withTimeoutOrNull(SEARCH_MS) {
             HomeAssistantFinder.find(context).collect { f ->
                 if (found.none { it.url == f.url }) found = found + f
@@ -161,7 +162,7 @@ internal fun HomeAssistantSettings(prefs: Prefs) {
         ?: prefs.haError.takeIf { connected && it.isNotEmpty() }?.let { TestResult(ConnectionTest.Outcome(false, "Last sync: $it")) }
     Hint(
         if (connected) "Sent after each sync." + (prefs.haSentAt.takeIf { it > 0 }?.let { " Last sent ${Units.dateTime(it)}." } ?: "")
-        else if (useToken) "The token is made in Home Assistant under your profile, Security. It is used once and not saved."
+        else if (useToken) "Create the token in Home Assistant, in your profile under Security. It is used once and not saved."
         else "Connect opens Home Assistant's sign-in page. The sign-in is used once and not saved.",
     )
 }

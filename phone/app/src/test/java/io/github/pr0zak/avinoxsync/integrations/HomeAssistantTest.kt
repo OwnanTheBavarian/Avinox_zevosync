@@ -56,6 +56,20 @@ class HomeAssistantTest {
         assertEquals(80L, values(latest, Reading(now - 10 * HomeAssistant.CHARGING_MAX_AGE_MS, true, 80, null))["charge_limit"])
     }
 
+    @Test fun charging_from_before_the_last_ride_is_unknown() {
+        val end = java.time.Instant.parse("2026-11-26T09:12:00Z").toEpochMilli()
+        fun charging(at: Long) = HomeAssistant.sensors(latest, Reading(at, true, 80, null), -1, 0, true, end + 60_000)
+            .first { it.id == "charging" }.value
+        assertNull(charging(end - 30 * 60_000))
+        assertEquals(true, charging(end))
+    }
+
+    @Test fun a_battery_level_that_went_up_during_a_ride_is_not_a_use() {
+        val up = JSONObject(latest.toString()).apply { getJSONObject("last_ride").put("battery_used_pct", -1).put("battery_pct_per_km", -0.4) }
+        assertNull(values(up, null)["ride_battery"])
+        assertNull(values(up, null)["ride_battery_per_distance"])
+    }
+
     @Test fun battery_without_any_ride() {
         val v = values(null, null, battery = 42, at = 1_700_000_000_000)
         assertEquals(42L, v["battery"])

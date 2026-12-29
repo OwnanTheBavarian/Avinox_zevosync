@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 
 /** Everything that isn't day-to-day: syncing, dashboard, backup, integrations, app version, diagnostics. */
 @Composable
-fun SettingsScreen(onBack: (() -> Unit)? = null) {
+fun SettingsScreen(shown: Boolean = true, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -509,7 +509,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                 healthNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
                 Hint("Sent after each sync.")
                 Divider()
-                HomeAssistantSettings(prefs)
+                HomeAssistantSettings(prefs, shown)
                 Divider()
                 Text("Planned", style = MaterialTheme.typography.labelLarge, color = Avx.c.ink2)
                 for (i in io.github.pr0zak.avinoxsync.integrations.Integrations.ALL.filter { !it.built }) {

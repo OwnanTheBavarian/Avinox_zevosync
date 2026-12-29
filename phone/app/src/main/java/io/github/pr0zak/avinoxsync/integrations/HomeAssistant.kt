@@ -121,11 +121,13 @@ object HomeAssistant {
         fun round(v: Double, digits: Int): Double = Math.pow(10.0, digits.toDouble()).let { Math.round(v * it) / it }
         val noRides = latest == null && liveBattery in 0..100 && liveAt > 0
         val odometer = listOfNotNull(reading?.odometerM?.let { it / 1000.0 }, num(latest, "odometer_km")).maxOrNull()
-        val perKm = num(ride, "battery_pct_per_km")
+        val perKm = num(ride, "battery_pct_per_km")?.takeIf { it >= 0 }
+        // Charging before the last ride says nothing about now.
+        val batteryAt = time(latest, "battery_at")?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
         return listOf(
             Sensor("battery", "Battery", if (noRides) liveBattery.toLong() else whole(latest, "battery_pct"),
                 "mdi:battery", "%", "battery", "measurement"),
-            Sensor("charging", "Charging", reading?.takeIf { now - it.at in 0..CHARGING_MAX_AGE_MS }?.charging,
+            Sensor("charging", "Charging", reading?.takeIf { now - it.at in 0..CHARGING_MAX_AGE_MS && batteryAt - it.at <= SAME_TIME_MS }?.charging,
                 "mdi:ev-station", deviceClass = "battery_charging", binary = true),
             Sensor("charge_limit", "Charge limit", reading?.chargeLimit?.toLong(), "mdi:battery-lock", "%"),
             Sensor("odometer", "Odometer", odometer?.let { round(it, 1) }, "mdi:counter", "km", "distance", "total_increasing"),
@@ -137,7 +139,7 @@ object HomeAssistant {
             Sensor("ride_moving_time", "Last ride moving time", num(ride, "moving_time_s")?.let { Math.round(it / 60) },
                 "mdi:timer-outline", "min", "duration"),
             Sensor("ride_climb", "Last ride climb", num(ride, "ascent_m"), "mdi:elevation-rise", "m", "distance"),
-            Sensor("ride_battery", "Last ride battery used", batteryUsed(ride), "mdi:battery-minus", "%"),
+            Sensor("ride_battery", "Last ride battery used", batteryUsed(ride)?.takeIf { it >= 0 }, "mdi:battery-minus", "%"),
             Sensor("ride_battery_per_distance", if (metric) "Last ride battery per km" else "Last ride battery per mile",
                 perKm?.let { round(if (metric) it else it * Units.KM_PER_MI, 2) },
                 "mdi:battery-clock-outline", if (metric) "%/km" else "%/mi"),
@@ -513,6 +515,20 @@ object HomeAssistant {
     private fun form(url: String, vararg fields: Pair<String, String>): Reply =
         send(url, null, "application/x-www-form-urlencoded", fields.joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" })
 
+    /** At most [MAX_ANSWER] bytes: the address can be something else than Home Assistant. */
+    private fun read(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (out.size() < MAX_ANSWER) {
+            val n = input.read(buf, 0, minOf(buf.size, MAX_ANSWER - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toString("UTF-8")
+    }
+
+    private const val MAX_ANSWER = 1024 * 1024
+
     private fun send(url: String, token: String?, type: String, body: String?): Reply {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
@@ -531,7 +547,7 @@ object HomeAssistant {
             }
             val code = c.responseCode
             val stream = if (code >= 400) c.errorStream else c.inputStream
-            Reply(code, stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty())
+            Reply(code, stream?.use { read(it) }.orEmpty())
         } finally {
             c.disconnect()
         }

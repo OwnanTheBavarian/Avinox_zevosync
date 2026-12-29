@@ -18,14 +18,15 @@ object HomeAssistantFinder {
         val nsd = context.getSystemService(NsdManager::class.java) ?: run { close(); return@callbackFlow }
         val waiting = ArrayDeque<NsdServiceInfo>()
         var resolving = false
+        var closed = false
         // Android resolves one service at a time.
         fun next() {
             synchronized(waiting) {
-                if (resolving) return
+                if (resolving || closed) return
                 val s = waiting.removeFirstOrNull() ?: return
                 resolving = true
                 @Suppress("DEPRECATION") // its replacement needs Android 14
-                nsd.resolveService(s, object : NsdManager.ResolveListener {
+                val asked = runCatching { nsd.resolveService(s, object : NsdManager.ResolveListener {
                     override fun onServiceResolved(i: NsdServiceInfo) {
                         val txt = i.attributes.mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
                         @Suppress("DEPRECATION")
@@ -34,7 +35,8 @@ object HomeAssistantFinder {
                     }
                     override fun onResolveFailed(i: NsdServiceInfo, e: Int) = done()
                     private fun done() { synchronized(waiting) { resolving = false }; next() }
-                })
+                }) }
+                if (asked.isFailure) resolving = false
             }
         }
         val listener = object : NsdManager.DiscoveryListener {
@@ -45,8 +47,12 @@ object HomeAssistantFinder {
             override fun onStartDiscoveryFailed(t: String, e: Int) { close() }
             override fun onStopDiscoveryFailed(t: String, e: Int) {}
         }
-        nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-        awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
+        // Refused, for example when the phone already runs too many searches: nothing is found.
+        if (runCatching { nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }.isFailure) close()
+        awaitClose {
+            synchronized(waiting) { closed = true }
+            runCatching { nsd.stopServiceDiscovery(listener) }
+        }
     }
 
     /**
