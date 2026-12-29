@@ -131,7 +131,10 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
         )) as JSONObject
     }
 
-    /** All rides of the bike with the newest ride, added up; null without rides. */
+    /**
+     * All rides of the bike with the newest ride, added up, and each one's start, distance,
+     * climb and moving time in `ride_list`; null without rides.
+     */
     suspend fun totals(): JSONObject? = withContext(Dispatchers.IO) {
         val shown = merges.shown()
         val serial = shown.firstOrNull()?.row?.serial ?: return@withContext null
@@ -141,6 +144,13 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
             .put("distance_km", Py.round(rows.sumOf { it.distanceKm }, 2))
             .put("climb_m", Py.round(rows.sumOf { it.ascentM }, 1))
             .put("moving_time_s", rows.sumOf { it.movingTimeS.toLong() })
+            // The plugin takes no longer list, and would refuse the whole message.
+            .putOpt("ride_list", rows.takeIf { it.size <= MAX_RIDE_LIST }?.let { list ->
+                JSONArray(list.map {
+                    JSONObject().put("start", RideStats.iso(it.start)).put("distance_km", Py.round(it.distanceKm, 2))
+                        .put("climb_m", Py.round(it.ascentM, 1)).put("moving_time_s", it.movingTimeS)
+                })
+            })
     }
 
     private fun summary(s: ShownRide): LinkedHashMap<String, Any?> {
@@ -176,6 +186,8 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
     )
 
     companion object {
+        private const val MAX_RIDE_LIST = 10_000
+
         /** Maps and lists to org.json, keeping nulls (as JSON null) and turning non-finite numbers into null. */
         fun json(v: Any?): Any = when (v) {
             null -> JSONObject.NULL

@@ -118,6 +118,13 @@ class LocalStoreTest {
         assertTrue(api.fit(first) != null)
         assertEquals(setOf(601L, 602L, 603L), store.rideIds()) // a sync still knows every ride
 
+        // The totals count the merged ride once, and their list adds up to them.
+        val totals = api.totals()!!
+        val listed = totals.getJSONArray("ride_list")
+        assertEquals(merges.shown().size, totals.getInt("rides"))
+        assertEquals(totals.getInt("rides"), listed.length())
+        assertEquals(totals.getDouble("distance_km"), (0 until listed.length()).sumOf { listed.getJSONObject(it).getDouble("distance_km") }, 0.05)
+
         merges.split(second)
         assertEquals(before, api.rides().map { it.toString() })
         assertEquals(emptyList<Any>(), merges.suggestions()) // not suggested again

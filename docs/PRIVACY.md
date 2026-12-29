@@ -41,7 +41,7 @@ Only through features you turn on or start yourself:
 | Web dashboard | Your rides, to a browser on the same Wi-Fi, after it enters the passcode | Devices on your local network |
 | Ask AI with Claude | Your suspension setup and the riding conditions you describe | Anthropic, using your own API key ([their privacy policy](https://www.anthropic.com/legal/privacy)) |
 | Health server | Ride summaries and series | A server address you enter |
-| Home Assistant | Battery level and health, range, charging, charge limit and cycles, odometer, the bike's serial number, the last ride's start time, distance, time, climb, speed, cadence, battery use, heart rate, power, energy and time in each mode, and the totals of all rides; no location | The Home Assistant you connect to |
+| Home Assistant | Battery level and health, range, charging, charge limit and cycles, odometer, the bike's serial number, the last ride's start time, distance, time, climb, speed, cadence, battery use, heart rate, power, energy and time in each mode, and every ride's start time, distance, climb and moving time; no location | The Home Assistant you connect to |
 | Finding Home Assistant | A search on your Wi-Fi for its address, for 15 seconds when you open Settings while it is not connected | Devices on your local network |
 | Share log | The app's log with the serial, the bike's name, addresses, folder names, locations, keys and dates removed; you see it first | Wherever you save, copy or share it |
 | Share report (Debug data page) | The values the bike sends, without locations or the serial; you see it first | Wherever you save, copy or share it |
