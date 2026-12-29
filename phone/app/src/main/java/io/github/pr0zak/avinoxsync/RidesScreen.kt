@@ -179,10 +179,12 @@ fun RideRow(r: JSONObject, onClick: () -> Unit) {
                 Text(mi?.let { "%.1f %s".format(it, Units.distUnit) } ?: "—", style = AvxType.num(15), color = c.ink)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    listOfNotNull(secs?.let { hmm(it) }, ft?.let { "%,d %s".format(it, Units.elevUnit) }, start?.let { Units.time(it) }, mergedNumbers(r).size.takeIf { it > 1 }?.let { "$it merged" }).joinToString(" · "),
+                    listOfNotNull(secs?.let { hmm(it) }, ft?.let { "%,d %s".format(it, Units.elevUnit) }, start?.let { Units.time(it) }).joinToString(" · "),
                     fontSize = 12.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            // On a line of its own: after the time it does not fit on most phones.
+            mergedNumbers(r).size.takeIf { it > 1 }?.let { Text("$it merged", fontSize = 12.sp, color = c.mute) }
             if (b0 != null && b1 != null) BatteryDropBar(b0, b1)
         }
         Spacer(Modifier.width(10.dp))
