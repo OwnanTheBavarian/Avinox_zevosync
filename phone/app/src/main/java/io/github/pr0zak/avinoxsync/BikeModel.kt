@@ -266,7 +266,7 @@ class BikeModel internal constructor(
         rides.orEmpty().forEach { r ->
             if (r.isNull("battery_start") || r.isNull("battery_end")) return@forEach
             val d = r.optDouble("distance_km", 0.0)
-            val u = r.getInt("battery_start") - r.getInt("battery_end")
+            val u = r.intOrNull("battery_used_pct") ?: (r.getInt("battery_start") - r.getInt("battery_end"))
             if (d >= Units.KM_PER_MI && u > 0) { used += u; km += d }
         }
         return if (km >= 5 * Units.KM_PER_MI && used > 0) Units.perDist(used / km) else null

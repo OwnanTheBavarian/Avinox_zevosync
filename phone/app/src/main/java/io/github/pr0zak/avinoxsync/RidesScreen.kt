@@ -93,6 +93,7 @@ fun RidesScreen(m: BikeModel, onRide: (Int) -> Unit) {
                         Text("No rides yet", color = c.ink2, fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 24.dp).fillMaxWidth(), textAlign = TextAlign.Center)
                     }
+                    item(key = "merge") { MergeCard(list) { m.reload() } }
                     months.forEach { (month, rs) ->
                         item(key = "m:$month") {
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.Bottom) {
@@ -156,7 +157,7 @@ fun RideRow(r: JSONObject, onClick: () -> Unit) {
                 Text(mi?.let { "%.1f %s".format(it, Units.distUnit) } ?: "—", style = AvxType.num(15), color = c.ink)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    listOfNotNull(secs?.let { hmm(it) }, ft?.let { "%,d %s".format(it, Units.elevUnit) }, start?.let { Units.time(it) }).joinToString(" · "),
+                    listOfNotNull(secs?.let { hmm(it) }, ft?.let { "%,d %s".format(it, Units.elevUnit) }, start?.let { Units.time(it) }, mergedNumbers(r).size.takeIf { it > 1 }?.let { "$it merged" }).joinToString(" · "),
                     fontSize = 12.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

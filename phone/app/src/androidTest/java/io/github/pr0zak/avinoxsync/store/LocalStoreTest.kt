@@ -75,10 +75,87 @@ class LocalStoreTest {
         val bytes = ride(510)
         store.ingest(bytes, "bike:510")
         val id = db.rides().ride("TESTSERIAL0001", 510)!!.id
-        val (name, data) = LocalApi(context, store).raw(id)!!
+        val (name, data) = LocalApi(context, store).raw(id)!!.single()
         assertEquals("zevosync-2025-10-09-510.proto", name) // no serial in the name
         org.junit.Assert.assertArrayEquals(bytes, data)
         assertNull(LocalApi(context, store).raw(id + 1))
+    }
+
+    private suspend fun ids(vararg n: Long) = n.map { db.rides().ride("TESTSERIAL0001", it)!!.id }
+
+    @Test fun merge_then_split() = runTest {
+        val t = 1_760_000_000L
+        val files = listOf(ride(601, start = t, gps = true), ride(602, start = t + 1_500, gps = true), ride(603, start = t + 80_000, gps = true))
+        files.forEach { store.ingest(it, "x") }
+        val merges = Merges(store)
+        val api = LocalApi(context, store)
+        val before = api.rides().map { it.toString() }
+        // 601 and 602 are in a row and 15 min apart; 603 is a day later. All start at the same place.
+        val s = merges.suggestions()
+        assertEquals(listOf(listOf(601L, 602L)), s.map { m -> m.rides.map { it.row.rideId } })
+        assertEquals(900L, s[0].gapS)
+
+        assertTrue(merges.merge(s[0].rides.map { it.row.id }))
+        assertEquals(emptyList<Any>(), merges.suggestions())
+        val list = api.rides()
+        assertEquals(listOf(603L, 601L), list.map { it.getLong("ride_id") })
+        val (first, second) = ids(601, 602)
+        val d = api.ride(second)!! // a part's id opens the merged ride
+        assertEquals(first, d.getLong("id"))
+        // The list's quick summary is the same as one made from every sample.
+        val full = io.github.pr0zak.avinoxsync.ride.RideStats.summarize(merges.read(merges.shown(first)!!)!!)
+        val row = merges.shown(first)!!.row
+        assertEquals(full.distanceKm, row.distanceKm, 1e-9)
+        assertEquals(full.avgRiderPowerW!!, row.avgRiderPowerW!!, 1e-6)
+        assertEquals(full.avgHeartRate!!, row.avgHeartRate!!, 1e-6)
+        assertEquals(full.avgSpeedKmh!!, row.avgSpeedKmh!!, 1e-6)
+        assertEquals(full.movingTimeS, row.movingTimeS)
+        assertEquals(full.sampleCount, row.sampleCount)
+        val series = d.getJSONObject("series")
+        assertEquals(1_200, series.getJSONArray("t").length())
+        assertEquals(1_200, series.getJSONArray("battery_drain_pct_per_km").length())
+        assertEquals(2, api.raw(first)!!.size)
+        assertTrue(api.fit(first) != null)
+        assertEquals(setOf(601L, 602L, 603L), store.rideIds()) // a sync still knows every ride
+
+        merges.split(second)
+        assertEquals(before, api.rides().map { it.toString() })
+        assertEquals(emptyList<Any>(), merges.suggestions()) // not suggested again
+        // By hand it can still be merged, and with the ride a day later too.
+        assertEquals(listOf(601L, 603L), merges.neighbors(second).map { it.row.rideId })
+        assertTrue(merges.merge(listOf(first, second)))
+        assertTrue(merges.merge(listOf(first, ids(603)[0])))
+        assertEquals(3, merges.shown(first)!!.parts.size)
+        assertEquals(1, merges.saved().groups.size)
+    }
+
+    @Test fun rides_kept_separate_are_not_suggested_again() = runTest {
+        store.ingest(ride(611, start = 1_760_000_000, gps = true), "x"); store.ingest(ride(612, start = 1_760_001_500, gps = true), "x")
+        val merges = Merges(store)
+        merges.skip(merges.suggestions().single())
+        assertEquals(emptyList<Any>(), merges.suggestions())
+        assertEquals(2, merges.shown().size)
+        assertFalse(merges.merge(ids(611))) // one ride is not a merge
+    }
+
+    @Test fun a_backup_brings_merges_back_once() = runTest {
+        store.ingest(ride(621, start = 1_760_000_000, gps = true), "x"); store.ingest(ride(622, start = 1_760_001_500, gps = true), "x")
+        Merges(store).merge(ids(621, 622))
+        val bos = ByteArrayOutputStream()
+        val ex = Archive.export(context, bos, store = store)
+        assertEquals(Triple(2, 1, 1), Triple(ex.rides, ex.gpx, ex.fit)) // both files, one track and one activity
+        val (other, db2) = otherStore()
+        try {
+            suspend fun load() = Archive.import(context, java.io.ByteArrayInputStream(bos.toByteArray()), other)
+            assertEquals(2, load().stored)
+            val m = Merges(other)
+            assertEquals(2, m.shown().single().parts.size)
+            m.split(m.shown().single().row.id)
+            load()
+            assertEquals(2, m.shown().size) // split on this phone: stays split
+        } finally {
+            db2.close()
+        }
     }
 
     @Test fun export_then_import_into_an_empty_phone() = runTest {
@@ -151,7 +228,7 @@ class LocalStoreTest {
     private fun field(out: ByteArrayOutputStream, n: Int, v: Long) { varint(out, n.toLong() shl 3); varint(out, v) }
 
     /** A ride of [n] seconds at 18 km/h, battery stepping down, HR 120-139. */
-    private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0): ByteArray {
+    private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0, gps: Boolean = false): ByteArray {
         val h = ByteArray(RideParser.HEADER_SIZE)
         fun le32(p: Int, v: Long) { for (i in 0 until 4) h[p + i] = ((v ushr (8 * i)) and 0xFF).toByte() }
         le32(0, 0xA5A5A5A5L); h[4] = 8; le32(6, rideId); le32(10, start); le32(14, start + n)
@@ -163,6 +240,9 @@ class LocalStoreTest {
             val p = ByteArrayOutputStream()
             field(p, 7, 1800); field(p, 8, 2); field(p, 13, 15000)
             field(p, 23, (i * 5).toLong()); field(p, 51, (120 + i % 20).toLong())
+            if (gps) for ((n, v) in listOf(31 to 38.9, 32 to -94.6)) { // standing still, as 64-bit floats
+                varint(p, (n.toLong() shl 3) or 1); for (k in 0 until 8) p.write((v.toRawBits() ushr (8 * k)).toInt() and 0xFF)
+            }
             field(p, 71, (90 - i / 100).toLong()); field(p, 72, start + i)
             val b = p.toByteArray()
             out.write(0xEB); out.write(0x02); out.write(b.size and 0xFF); out.write(b.size shr 8)

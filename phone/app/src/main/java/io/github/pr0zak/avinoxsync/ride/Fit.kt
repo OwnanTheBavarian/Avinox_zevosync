@@ -124,6 +124,8 @@ object Fit {
         val start = minOf(r.start, samples.first().timestamp!!)
         val end = maxOf(r.end, samples.last().timestamp!!)
         val elapsedMs = (end - start) * 1000
+        // The timer stops between the parts of a merged ride.
+        val timerMs = elapsedMs - r.breaks.sumOf { (a, b) -> maxOf(0L, b - a) } * 1000
         val distanceCm = scaled(summary.distanceKm * 1000, 100.0)
 
         val w = Writer()
@@ -148,7 +150,13 @@ object Fit {
             Field(118, UINT8),   // ebike_battery_level, %
             Field(119, UINT8),   // ebike_assist_mode (0 Off, 1 Eco, 2 Trail, 3 Turbo, 4 Auto, 5 Boost)
         ))
+        val breaks = ArrayDeque(r.breaks)
         for (s in samples) {
+            while (breaks.isNotEmpty() && s.timestamp!! >= breaks.first().second) {
+                val (stop, go) = breaks.removeFirst()
+                w.data(1, listOf(fitTime(stop), 0L /* timer */, 4L /* stop_all */))
+                w.data(1, listOf(fitTime(go), 0L /* timer */, 0L /* start */))
+            }
             w.data(2, listOf(
                 fitTime(s.timestamp!!),
                 semicircles(s.latitude),
@@ -171,7 +179,7 @@ object Fit {
             Field(253, UINT32), Field(0, ENUM), Field(1, ENUM), Field(2, UINT32),
             Field(7, UINT32), Field(8, UINT32), Field(9, UINT32),
         ))
-        w.data(3, listOf(fitTime(end), 9L /* lap */, 1L /* stop */, fitTime(start), elapsedMs, elapsedMs, distanceCm))
+        w.data(3, listOf(fitTime(end), 9L /* lap */, 1L /* stop */, fitTime(start), elapsedMs, timerMs, distanceCm))
 
         w.define(4, SESSION, listOf(
             Field(253, UINT32),  // timestamp
@@ -199,7 +207,7 @@ object Fit {
         w.data(4, listOf(
             fitTime(end), 8L /* session */, 1L /* stop */, fitTime(start),
             SPORT_CYCLING.toLong(), SUB_SPORT_E_BIKE_MOUNTAIN.toLong(),
-            elapsedMs, elapsedMs, distanceCm,
+            elapsedMs, timerMs, distanceCm,
             scaled(summary.avgSpeedKmh?.div(3.6), 1000.0),
             scaled(summary.maxSpeedKmh?.div(3.6), 1000.0),
             summary.avgHeartRate?.roundToLong(),
@@ -218,7 +226,7 @@ object Fit {
             Field(253, UINT32), Field(0, UINT32), Field(1, UINT16), Field(2, ENUM),
             Field(3, ENUM), Field(4, ENUM), Field(5, UINT32),
         ))
-        w.data(5, listOf(fitTime(end), elapsedMs, 1L, 0L /* manual */, 26L /* activity */, 1L /* stop */, fitTime(end) + offsetS))
+        w.data(5, listOf(fitTime(end), timerMs, 1L, 0L /* manual */, 26L /* activity */, 1L /* stop */, fitTime(end) + offsetS))
 
         return file(w.out.toByteArray())
     }

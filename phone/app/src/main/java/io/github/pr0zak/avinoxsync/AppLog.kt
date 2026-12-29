@@ -198,18 +198,22 @@ object AppLog {
         shareFile(context, title, "$name.txt", "text/plain", text.toByteArray())
 
     /** Opens the phone's share sheet with a file; false when it could not be opened. */
-    fun shareFile(context: Context, title: String, name: String, type: String, data: ByteArray): Boolean = try {
+    fun shareFile(context: Context, title: String, name: String, type: String, data: ByteArray): Boolean =
+        shareFiles(context, title, type, listOf(name to data))
+
+    /** Opens the phone's share sheet with files (name, content); false when it could not be opened. */
+    fun shareFiles(context: Context, title: String, type: String, files: List<Pair<String, ByteArray>>): Boolean = try {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
         // A ride file holds a route, so earlier ones are removed; a recent one may still be being read by the other app.
         val hourAgo = System.currentTimeMillis() - 3_600_000
         dir.listFiles { old -> old.extension == "proto" && old.lastModified() < hourAgo }?.forEach { it.delete() }
-        val f = File(dir, name)
-        f.writeBytes(data)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
-        val send = Intent(Intent.ACTION_SEND)
+        val uris = files.map { (name, data) ->
+            FileProvider.getUriForFile(context, "${context.packageName}.files", File(dir, name).apply { writeBytes(data) })
+        }
+        val send = (if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris)))
             .setType(type)
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, name)
+            .putExtra(Intent.EXTRA_SUBJECT, files[0].first)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

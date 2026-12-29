@@ -317,6 +317,8 @@ data class Ride(
     val serial: String,
     val samples: List<Sample>,
     val fileName: String? = null,
+    /** Pauses between the parts of a merged ride: (end of one, start of the next). */
+    val breaks: List<Pair<Long, Long>> = emptyList(),
 ) {
     val durationS: Long get() = end - start
 

@@ -20,8 +20,9 @@ import java.util.zip.ZipOutputStream
  * One file with every ride: the zip used by Export/Import (and, later, the
  * Drive backup).
  *
- *   meta.json              format, version, export time, non-secret settings
- *                          (suspension setup, Max HR). Never a key or token.
+ *   meta.json              format, version, export time, which rides are merged,
+ *                          non-secret settings (suspension setup, Max HR).
+ *                          Never a key or token.
  *   raw/<serial>_<n>.proto each ride's file as the bike wrote it
  *   gpx/<date>_<n>.gpx     the track, for other apps (ignored on import)
  *   fit/<date>_<n>.fit     the ride as a FIT activity, for Garmin Connect and
@@ -65,7 +66,9 @@ object Archive {
 
     suspend fun export(context: Context, out: OutputStream, gpx: Boolean = true, store: LocalStore = LocalStore(context)): ExportResult = withContext(Dispatchers.IO) {
         val prefs = Prefs(context)
-        val rows = store.db.rides().rides().sortedBy { it.start }
+        val merges = Merges(store)
+        val shown = merges.shown().sortedBy { it.row.start }
+        val rows = shown.flatMap { it.parts }.sortedBy { it.start }
         var rides = 0
         var tracks = 0
         var fits = 0
@@ -80,6 +83,7 @@ object Archive {
                 .put("app_version", BuildConfig.VERSION_NAME)
                 .put("rides", rows.size)
                 .put("settings", settings)
+                .put("merges", Merges.toJson(shown.filter { it.merged }.map { s -> Merges.Group(s.row.serial, s.parts.map { it.rideId }) }))
             zip.putNextEntry(ZipEntry("meta.json"))
             zip.write(meta.toString(2).toByteArray())
             zip.closeEntry()
@@ -92,8 +96,12 @@ object Archive {
                 zip.write(data)
                 zip.closeEntry()
                 rides++
-                if (gpx) {
-                    val r = runCatching { RideParser.parse(data, row.sourceFile) }.getOrNull() ?: continue
+            }
+            // The tracks and activities are for other apps: a merged ride is one of each.
+            if (gpx) {
+                for (s in shown) {
+                    val row = s.row
+                    val r = merges.read(s) ?: continue
                     val day = RideStats.iso(row.start).take(10)
                     Gpx.of(r, "Ride ${row.rideId}")?.let { g ->
                         zip.putNextEntry(ZipEntry("gpx/${day}_${row.rideId}.gpx").apply { time = row.end * 1000 })
@@ -119,6 +127,8 @@ object Archive {
         var same = 0
         var skipped = 0
         var settings: Settings? = null
+        var groups = emptyList<Merges.Group>()
+        val new = HashSet<Pair<String?, Long?>>()
         var sawMeta = false
         var entries = 0
         var total = 0L
@@ -145,11 +155,13 @@ object Archive {
                     if (name == "meta.json") {
                         sawMeta = true
                         settings = parseMeta(bytes)
+                        groups = parseMerges(bytes)
                         continue
                     }
                     try {
-                        when (store.ingest(bytes, name.removePrefix("raw/")).status) {
-                            "stored" -> stored++
+                        val r = store.ingest(bytes, name.removePrefix("raw/"))
+                        when (r.status) {
+                            "stored" -> { stored++; new.add(r.serial to r.rideId) }
                             "updated" -> updated++
                             else -> same++ // duplicate, or an older shorter copy
                         }
@@ -169,6 +181,8 @@ object Archive {
         if (!sawMeta && stored + updated + same == 0) {
             return@withContext ImportResult(0, 0, 0, skipped, null, "Not an Avinox rides file.")
         }
+        // Only for rides this file brought: one split on this phone since then stays split.
+        Merges(store).restore(groups) { g -> g.rides.any { (g.serial to it) in new } }
         ImportResult(stored, updated, same, skipped, settings?.takeIf { it.any })
     }
 
@@ -177,6 +191,11 @@ object Archive {
         val prefs = Prefs(context)
         s.suspensionJson?.let { prefs.suspensionJson = it }
         s.hrMax?.let { prefs.hrMax = it }
+    }
+
+    private fun parseMerges(bytes: ByteArray): List<Merges.Group> {
+        val o = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: return emptyList()
+        return if (o.optString("format") == FORMAT) Merges.fromJson(o.optJSONArray("merges")) else emptyList()
     }
 
     private fun parseMeta(bytes: ByteArray): Settings? {
@@ -226,7 +245,12 @@ object Gpx {
         sb.append("""<gpx version="1.1" creator="ZevoSync" xmlns="http://www.topografix.com/GPX/1/1" """)
         sb.append("""xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">""").append('\n')
         sb.append("<trk><name>").append(name).append("</name><type>cycling</type><trkseg>\n")
+        // A merged ride has one segment per part.
+        val starts = ArrayDeque(r.breaks.map { it.second })
         for (s in pts) {
+            var next = false
+            while (starts.isNotEmpty() && s.timestamp!! >= starts.first()) { starts.removeFirst(); next = true }
+            if (next && s !== pts.first()) sb.append("</trkseg><trkseg>\n")
             sb.append("""<trkpt lat="${"%.7f".format(java.util.Locale.ROOT, s.latitude)}" lon="${"%.7f".format(java.util.Locale.ROOT, s.longitude)}">""")
             s.altitudeM?.let { sb.append("<ele>").append("%.1f".format(java.util.Locale.ROOT, it)).append("</ele>") }
             s.timestamp?.let { sb.append("<time>").append(RideStats.iso(it).replace("+00:00", "Z")).append("</time>") }

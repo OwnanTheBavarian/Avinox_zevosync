@@ -77,6 +77,8 @@ The dashboard address and passcode shown are examples.
   with an Anthropic API key).
 - **Dashboard:** the web dashboard, served by the phone to a browser on the
   same Wi-Fi, behind a passcode.
+- **Merging:** rides recorded one after another, for example before and after a
+  break, can be shown as one ride and split again. The originals are kept.
 - **Backup:** a daily copy of all rides in a chosen folder, plus Export and
   Import of all rides as one zip (with a GPX track per ride). One ride can be
   saved as a FIT file or shared as the bike's own file.

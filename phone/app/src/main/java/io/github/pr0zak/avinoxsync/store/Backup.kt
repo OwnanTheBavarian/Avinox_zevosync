@@ -175,6 +175,7 @@ object Backup {
         for (r in store.db.rides().rides().sortedBy { it.id }) {
             md.update("${r.serial}:${r.rideId}:${r.rawSha256}:${store.rawFile(r.rawSha256).exists()};".toByteArray())
         }
+        Merges(store).saved().groups.takeIf { it.isNotEmpty() }?.let { md.update(Merges.toJson(it).toString().toByteArray()) }
         md.update(prefs.suspensionJson.toByteArray())
         md.update(prefs.hrMax.toString().toByteArray())
         return md.digest().joinToString("") { "%02x".format(it) }

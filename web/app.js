@@ -446,12 +446,18 @@ function periodPills() {
 }
 function setTools(...nodes) { document.getElementById("tools").replaceChildren(...nodes.filter(Boolean)); }
 
+// Battery used in %; a merged ride says it itself, as it may have been charged in between.
+function battUse(r) {
+  if (r.battery_used_pct != null) return r.battery_used_pct;
+  return r.battery_start == null || r.battery_end == null ? null : r.battery_start - r.battery_end;
+}
+
 // Range estimate: today's battery divided by your average battery use per
 // distance (sum of battery drop / sum of distance over every ride that has
 // both). Only an estimate: terrain, assist level and cold change it a lot.
 function batteryPerDist(all) {
   const rs = all.filter((r) => r.battery_start != null && r.battery_end != null && r.distance_km > 0);
-  const drop = rs.reduce((a, r) => a + Math.max(0, r.battery_start - r.battery_end), 0);
+  const drop = rs.reduce((a, r) => a + Math.max(0, battUse(r)), 0);
   const d = rs.reduce((a, r) => a + toUnitDist(r.distance_km), 0);
   return rs.length && drop > 0 && d > 0 ? { per: drop / d, n: rs.length } : null;
 }
@@ -515,7 +521,7 @@ async function renderOverview() {
   const rides = all.filter(inRange);
   const asc = [...rides].sort((a, b) => new Date(a.start) - new Date(b.start));
   const sum = (k) => rides.reduce((a, r) => a + (r[k] || 0), 0);
-  const battUsed = rides.reduce((a, r) => a + ((r.battery_start ?? 0) - (r.battery_end ?? 0)), 0);
+  const battUsed = rides.reduce((a, r) => a + (battUse(r) ?? 0), 0);
   setTools(periodPills());
 
   // Lead with what the rider asks before and after a ride: charge and range, how the
@@ -528,7 +534,7 @@ async function renderOverview() {
   const fmtDist = (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${v.toFixed(1)} ${distUnit()}`);
   const efficiency = asc.filter((r) => r.distance_km >= 1 && r.battery_start != null && r.battery_end != null).map((r) => ({
     t: new Date(r.start).getTime(),
-    value: Math.max(0, (r.battery_start - r.battery_end) / toUnitDist(r.distance_km)),
+    value: Math.max(0, battUse(r) / toUnitDist(r.distance_km)),
     label: when(r.start),
     extra: [[`${r.battery_start}% → ${r.battery_end}%`, "battery"], [`${dist(r.distance_km)} ${distUnit()}`, "distance"]],
     onClick: () => { location.hash = `#/ride/${r.id}`; },
@@ -585,7 +591,7 @@ function total(label, value, unit, foot) {
 function lastRideCard(r, all) {
   const avg = batteryPerDist(all.filter((x) => !isShort(x)));
   const d = toUnitDist(r.distance_km);
-  const drop = r.battery_start != null && r.battery_end != null ? Math.max(0, r.battery_start - r.battery_end) : null;
+  const drop = r.battery_start != null && r.battery_end != null ? Math.max(0, battUse(r)) : null;
   const per = drop != null && d >= 0.5 ? drop / d : null;
   const vs = per != null && avg ? per / avg.per - 1 : null;
   const verdict = vs == null ? null
@@ -806,7 +812,7 @@ const RIDE_KEYS = {
   maxhr: (r) => r.max_heart_rate,
   rider: (r) => r.avg_rider_power_w,
   motor: (r) => r.avg_motor_power_w,
-  batt: (r) => (r.battery_start == null || r.battery_end == null ? null : r.battery_start - r.battery_end),
+  batt: battUse,
   drain: (r) => r.battery_pct_per_km,
 };
 // dir -1 = high→low (newest first for date), 1 = low→high.

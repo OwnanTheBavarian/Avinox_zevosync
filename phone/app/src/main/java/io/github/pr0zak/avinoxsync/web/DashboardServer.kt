@@ -346,7 +346,7 @@ class DashboardServer(
 
     private suspend fun hrZones(): JSONObject {
         val prefs = Prefs(context)
-        val rows = LocalStore(context).db.rides().rides()
+        val rows = LocalApi(context).rows()
         val observed = LocalApi(context).observedMaxHr()
         val max = prefs.hrMax.takeIf { it > 0 } ?: observed
         val o = JSONObject().put("hr_max", max ?: JSONObject.NULL)
