@@ -198,8 +198,19 @@ strings, each with its length in one byte in front:
 | second | the account e-mail in plain text |
 
 DJI's Osmo cameras pair with the same message, where `00 01` means already
-paired. What the bike does with it at a first pairing is not known. Do not
-publish captures of this traffic: they hold the e-mail.
+paired.
+
+A new device needs this message to stay paired. On an Amflow PX, found by
+[tenteb](https://github.com/Pr0zak/zevosync/issues/8) with an ESP32:
+
+| Sent after pairing | The bike |
+|--------------------|----------|
+| the ID that Avinox Ride sends on the owner's phone | answers `00 01`, and the pairing stays |
+| a random ID | disconnects at once, and the pairing is gone |
+| no `07/45` | disconnects after 39 seconds, and the pairing is gone |
+
+Not known: how the bike learns a new ID, and whether it keeps more than one. Do
+not publish captures of this traffic: they hold the ID and the e-mail.
 
 ## 4. Ride file
 
