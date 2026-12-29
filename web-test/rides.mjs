@@ -37,8 +37,8 @@ export function insights(r) {
   return { points: [
     { key: "battery", title: "33% battery used, usually 22–30%", sub: "For this distance and climbing", chart: "drain", spans: [],
       band: { value: 33, lo: 22, hi: 30, from: 0, to: 45, color: "drain", this: "This ride 33%", usual: "Usual 22–30%" } },
-    { key: "share", title: "Rider did 36% of climbing work", sub: "Usually 40–48%", chart: "power", spans, split: 36 },
-    { key: "modes", title: "Turbo used 71% more than Trail", sub: "Motor energy per mile on similar climbs", chart: "assist", spans,
+    { key: "share", title: "Rider 36%, motor 64% of power on climbs", sub: "Rider usually 40–48%", chart: "power", spans, split: 36 },
+    { key: "modes", title: "Turbo used 71% more motor energy than Trail", sub: "Per mile, on similar climbs", chart: "assist", spans,
       bars: [{ label: "Trail", value: 24, unit: "Wh/mi", color: "assist2" }, { label: "Turbo", value: 41, unit: "Wh/mi", color: "assist3" }] },
   ] };
 }
@@ -49,12 +49,13 @@ export function trends(range) {
   const one = (key, title, unit, color, axis, f, o = {}) => ({ key, title, sub: `About ${key}`, unit, color, signed: false, value: String(f(11)), status: "Steady",
     points: points(f), line: points(f).map((p) => p.v), axis, ...o });
   return { range, rides: 12, need: 10, from: to - 110 * day, to,
-    summary: [{ name: "Best 5 minutes", text: "Up from 114 to 126 W" }, { name: "Heart rate at the same effort", text: "Steady" }],
+    summary: [{ name: "Highest 5-minute average power", text: "Up from 114 to 126 W" }, { name: "Heart rate when pedaling at 80–140 W", text: "Steady" }],
     series: [
-      one("best30", "Best effort", "W", "you", { lo: 200, hi: 250, step: 25 }, (i) => 210 + i), one("best300", "Best effort", "W", "you", { lo: 100, hi: 140, step: 20 }, (i) => 110 + i),
-      one("heart", "Heart rate at the same effort", "bpm", "hr", { lo: 130, hi: 150, step: 10 }, (i) => 138 + (i % 3)),
-      one("half", "Second-half power", "%", "you", { lo: -15, hi: 5, step: 5 }, (i) => -i, { signed: true, value: "−11" }),
-      one("battery", "Battery use compared with usual", "%", "drain", { lo: -10, hi: 10, step: 5 }, () => 0, { points: [], line: [], value: null, status: "No data" }),
+      one("best30", "Highest average rider power", "W", "you", { lo: 200, hi: 250, step: 25 }, (i) => 210 + i), one("best300", "Highest average rider power", "W", "you", { lo: 100, hi: 140, step: 20 }, (i) => 110 + i),
+      one("heart", "Heart rate when pedaling at 80–140 W", "bpm", "hr", { lo: 130, hi: 150, step: 10 }, (i) => 138 + (i % 3)),
+      one("share", "Rider and motor power on climbs", "%", "you", { lo: 20, hi: 50, step: 10 }, (i) => 30 + (i % 4), { sub: "Rider 33%, motor 67%" }),
+      one("cadence", "Climbing time below 60 rpm", "%", "gear", { lo: 0, hi: 60, step: 20 }, (i) => 40 - i, { sub: "" }),
+      one("battery", "Battery used for the distance and climbing", "%", "drain", { lo: -10, hi: 10, step: 5 }, () => 0, { points: [], line: [], value: null, status: "No data" }),
     ],
     weeks: { average: "2.5", weeks: [{ start: "2026-06-01", hours: 2 }, { start: "2026-06-08", hours: 3 }, { start: "2026-06-15", hours: 0 }] } };
 }

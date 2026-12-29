@@ -77,7 +77,7 @@ class RideInsights(private val store: LocalStore) {
             for (k in rides.keys()) {
                 val a = rides.getJSONArray(k)
                 fun at(i: Int) = if (a.isNull(i)) null else a.getDouble(i)
-                out[k] = Insights.Figures(listOf(at(0), at(1), at(2)), at(3), at(4), at(5), at(6))
+                out[k] = Insights.Figures(listOf(at(0), at(1), at(2)), at(3), at(4), at(5))
             }
         }
         return out
@@ -85,7 +85,7 @@ class RideInsights(private val store: LocalStore) {
 
     private fun save(kept: Map<String, Insights.Figures>) {
         val rides = JSONObject()
-        for ((k, f) in kept) rides.put(k, JSONArray((f.best + listOf(f.effortHr, f.riderShare, f.lowCadence, f.secondHalf)).map { it ?: JSONObject.NULL }))
+        for ((k, f) in kept) rides.put(k, JSONArray((f.best + listOf(f.effortHr, f.riderShare, f.lowCadence)).map { it ?: JSONObject.NULL }))
         // Only speed is lost when this fails.
         runCatching {
             val tmp = File(file.path + ".tmp")

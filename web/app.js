@@ -1667,7 +1667,7 @@ async function renderTrends() {
     onclick: () => { trendRange = k; store.set("avinox-trend-range", k); render(); },
   }))));
   const min = units === "mi" ? "2 miles" : "3.2 km";
-  const weeks = t.weeks ? trendCard({ title: "Moving time", sub: "Hours per week", value: t.weeks.average, unit: "h", status: "Average per week" },
+  const weeks = t.weeks ? trendCard({ title: "Moving hours per week", value: t.weeks.average, unit: "h", status: "Average" },
     columnChart(t.weeks.weeks.map((w) => {
       const d = new Date(`${w.start}T12:00:00`);
       return { value: w.hours, label: `Week of ${shortDate.format(d)}`, tick: shortDate.format(d) };
@@ -1683,7 +1683,7 @@ async function renderTrends() {
   const drawBest = () => {
     const s = by[trendBest] || by.best300 || by.best30;
     if (!s) return;
-    bestBox.replaceChildren(trendCard(s, trendChart(s, t), el("div", { class: "pills", role: "group", "aria-label": "Length of the effort" },
+    bestBox.replaceChildren(trendCard(s, trendChart(s, t), el("div", { class: "pills", role: "group", "aria-label": "Averaged over" },
       [["best30", "30 s"], ["best300", "5 min"], ["best1200", "20 min"]].filter(([k]) => by[k]).map(([k, label]) => el("button", {
         type: "button", "aria-pressed": String(k === s.key), text: label, onclick: () => { trendBest = k; store.set("avinox-trend-best", k); drawBest(); },
       })))));
@@ -1691,7 +1691,7 @@ async function renderTrends() {
   drawBest();
   const rows = [
     [bestBox.childElementCount ? bestBox : null, card(by.heart)],
-    [card(by.share), card(by.cadence), card(by.half)],
+    [card(by.share), card(by.cadence)],
     [card(by.battery), weeks],
   ].map((r) => r.filter(Boolean)).filter((r) => r.length);
   view.replaceChildren(
@@ -1704,9 +1704,16 @@ async function renderTrends() {
 
 function trendCard(s, chart, tools) {
   return el("section", { class: "card trend" }, el("header", {},
-    el("div", { class: "tt" }, el("h3", { text: s.title }), el("p", { class: "isub", text: s.sub })), tools,
+    el("div", { class: "tt" }, el("h3", { text: s.title }), s.sub ? el("p", { class: "isub", text: s.sub }) : null), tools,
     el("div", { class: "tv" }, el("div", { class: "num" }, s.value ?? "—", s.value == null ? null : el("span", { class: "unit", text: s.unit })), el("p", { class: "isub", text: s.status }))),
   chart);
+}
+
+// A ride's value in words, where the number alone does not say what it is.
+function trendReading(key, v) {
+  if (key === "share") return `Rider ${v}%, motor ${100 - v}%`;
+  if (key === "battery") return v ? `${Math.abs(v)}% ${v > 0 ? "more" : "less"} than usual` : "As usual";
+  return null;
 }
 
 // One dot per ride and the trend line. Hover or arrow keys read a ride out, a click opens it.
@@ -1752,7 +1759,7 @@ function trendChart(s, t, height = 170) {
       at = i;
       const p = s.points[i], r = g.getBoundingClientRect(), k = r.width / W;
       ring.setAttribute("cx", x(p.t)); ring.setAttribute("cy", y(p.v)); ring.setAttribute("visibility", "visible");
-      showTip({ clientX: r.left + x(p.t) * k, clientY: r.top + (y(p.v) - 6) * k }, [[`${signedText(Math.round(p.v), s.signed)}${unit}`, when(new Date(p.t * 1000).toISOString())]]);
+      showTip({ clientX: r.left + x(p.t) * k, clientY: r.top + (y(p.v) - 6) * k }, [[trendReading(s.key, Math.round(p.v)) ?? `${signedText(Math.round(p.v), s.signed)}${unit}`, when(new Date(p.t * 1000).toISOString())]]);
     };
     const near = (e) => {
       const r = g.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;

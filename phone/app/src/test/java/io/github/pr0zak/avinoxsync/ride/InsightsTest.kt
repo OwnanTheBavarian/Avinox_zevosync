@@ -26,8 +26,8 @@ class InsightsTest {
     private fun card(me: Insights.Entry, past: List<Insights.Entry>, m: Insights.Measured = measured(me.figures), metric: Boolean = false) =
         Insights.points(me, m, past, metric)
 
-    private fun measured(f: Insights.Figures, halves: Pair<Double, Double>? = null, modes: Insights.Modes? = null) =
-        Insights.Measured(f, halves, modes, f.best.map { it?.let { 0L..1L } }, emptyList(), emptyList(), emptyList(), null)
+    private fun measured(f: Insights.Figures, modes: Insights.Modes? = null) =
+        Insights.Measured(f, modes, f.best.map { it?.let { 0L..1L } }, emptyList(), emptyList(), emptyList())
 
     // ---- one ride
 
@@ -62,17 +62,6 @@ class InsightsTest {
         assertEquals(1 / 3.0, m.figures.riderShare!!, 1e-9)
         assertEquals(listOf(1_000_000L..1_000_049L), m.slowClimbs)
         assertNull(Insights.measure(ride(600) { _, s -> s }).figures.lowCadence)
-    }
-
-    @Test fun second_half_is_compared_on_the_same_gradients() {
-        // The climb is all in the second half; on the flat, power falls from 100 to 90 W.
-        val m = Insights.measure(ride(2000) { i, s ->
-            if (i >= 1400) s.copy(gradientPct = 6.0, riderPower = 250.0) else if (i >= 1000) s.copy(riderPower = 90.0) else s
-        })
-        assertEquals(-0.1, m.figures.secondHalf!!, 1e-9)
-        assertEquals(1_001_000L..1_001_999L, m.secondHalfAt)
-        // Nothing in common between the halves: no figure.
-        assertNull(Insights.measure(ride(2000) { i, s -> if (i >= 1000) s.copy(gradientPct = 6.0) else s }).figures.secondHalf)
     }
 
     @Test fun assist_modes_are_compared_on_the_same_gradients() {
@@ -124,7 +113,7 @@ class InsightsTest {
     }
 
     @Test fun at_most_three_points_the_most_unusual_first_and_battery_always() {
-        fun f(x: Double, hr: Double = 140.0) = Insights.Figures(listOf(400 * x, 200 * x, 100 * x), hr, 0.3 * x, 0.4 * x, -0.05)
+        fun f(x: Double, hr: Double = 140.0) = Insights.Figures(listOf(400 * x, 200 * x, 100 * x), hr, 0.3 * x, 0.4 * x)
         val past = (1..20).map { entry(it, 20, f = f(0.95 + (it % 5) * 0.025)) }
         val me = entry(30, 20, f = f(1.5, hr = 145.0))
         val p = card(me, past, measured(me.figures, modes = Insights.Modes(1, 10.0, 3, 15.0)))
@@ -141,7 +130,7 @@ class InsightsTest {
         fun f(w: Double) = Insights.Figures(listOf(300.0, w, 100.0))
         val past = (1..10).map { entry(it, null, f = f(300.0)) } + (200..204).map { entry(it, null, f = f(180.0 + it - 200)) }
         val p = card(entry(210, null, f = f(200.0)), past).single()
-        assertEquals("Best 5 minutes in 90 days", p["title"])
+        assertEquals("Highest 5-minute average power in 90 days", p["title"])
         assertEquals(listOf(200, 184), (p["bars"] as List<*>).map { (it as Map<*, *>)["value"] })
         assertEquals(emptyList<Any>(), card(entry(210, null, f = f(184.3)), past)) // the same number is not a best
     }
@@ -160,7 +149,7 @@ class InsightsTest {
     @Test fun trends_for_a_range() {
         val now = LocalDate.of(2026, 6, 15).atTime(12, 0).atZone(utc).toEpochSecond()
         val rides = (0 until 40).map { i ->
-            entry(i, 20, start = now - (400 - 10 * i) * day, f = Insights.Figures(listOf(300.0, 100.0 + i, 90.0), null, 0.35, 0.5, -0.05))
+            entry(i, 20, start = now - (400 - 10 * i) * day, f = Insights.Figures(listOf(300.0, 100.0 + i, 90.0), null, 0.35, 0.5))
         } + entry(99, 1, km = 1.0, start = now - 9 * day)
         val t = Insights.trends(rides, "90", now, utc)
         assertEquals(9, t["rides"]) // the short ride is left out
@@ -172,14 +161,14 @@ class InsightsTest {
         assertEquals("Recent average 133 W", best["status"])
         assertEquals(40, (best["points"] as List<*>).size)
         assertEquals(40, (best["line"] as List<*>).size)
-        assertEquals("Steady", series["half"]!!["status"])
-        assertEquals("−5", series["half"]!!["value"])
+        assertEquals("Steady", series["share"]!!["status"])
+        assertEquals("Rider 35%, motor 65%", series["share"]!!["sub"])
         // Every ride used the same, so from the eleventh on each one is as usual.
         assertEquals(30, (series["battery"]!!["points"] as List<*>).size)
         assertEquals("0", series["battery"]!!["value"])
         assertEquals(listOf(
-            mapOf("name" to "Best 5 minutes", "text" to "Up from 106 to 133 W"),
-            mapOf("name" to "Rider share of climbing, low cadence on climbs, second-half power, battery use", "text" to "Steady"),
+            mapOf("name" to "Highest 5-minute average power", "text" to "Up from 106 to 133 W"),
+            mapOf("name" to "Rider’s part of power on climbs, climbing time below 60 rpm, battery used for the distance and climbing", "text" to "Steady"),
         ), all["summary"])
         val weeks = t["weeks"] as Map<String, Any?>
         assertEquals(13, (weeks["weeks"] as List<*>).size)

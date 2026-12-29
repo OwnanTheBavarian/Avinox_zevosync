@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  */
 object Insights {
     /** Raise it when [measure] gives other numbers for the same file: kept figures are then worked out again. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** Rides under two miles are not compared. */
     const val MIN_KM = 2 * 1.609344
@@ -33,7 +33,7 @@ object Insights {
     private const val DAY = 86_400L
     private const val CLIMB_PCT = 3.0
     val BEST_S = listOf(30, 300, 1200)
-    private val BEST_NAME = listOf("30 seconds", "5 minutes", "20 minutes")
+    private val BEST_NAME = listOf("30-second", "5-minute", "20-minute")
 
     /** One ride's figures worked out from its samples; null when the ride has too little of what a figure needs. */
     data class Figures(
@@ -45,8 +45,6 @@ object Insights {
         val riderShare: Double? = null,
         /** The part of the pedaling time on climbs below 60 rpm, 0-1. */
         val lowCadence: Double? = null,
-        /** Rider power in the second half against the first, on the same gradients: -0.08 is 8 % less. */
-        val secondHalf: Double? = null,
     )
 
     /** A ride among others: what its summary says and its [Figures]. */
@@ -60,9 +58,9 @@ object Insights {
 
     /** [Figures] with what the card needs on top of them: the numbers behind one and when it was. */
     class Measured(
-        val figures: Figures, val halves: Pair<Double, Double>?, val modes: Modes?,
+        val figures: Figures, val modes: Modes?,
         val bestAt: List<LongRange?>, val climbs: List<LongRange>, val slowClimbs: List<LongRange>,
-        val effort: List<LongRange>, val secondHalfAt: LongRange?,
+        val effort: List<LongRange>,
     )
 
     /** Motor energy per km in two assist modes, on climbs of the same steepness. */
@@ -81,18 +79,14 @@ object Insights {
         val both = rider + climbing.sumOf { it.motorPower }
         val effort = pedaling.filter { it.riderPower in 80.0..140.0 && it.heartRate != null }
         val best = BEST_S.map { best(s, r.breaks, it) }
-        val from = moving.getOrNull(moving.size / 2)?.timestamp
-        val halves = from?.let { halves(pedaling, it) }
         return Measured(
             Figures(
                 best = best.map { it?.first },
                 effortHr = if (effort.size >= 120) effort.map { it.heartRate!! }.average() else null,
                 riderShare = if (enough && both > 0) rider / both else null,
                 lowCadence = if (enough) slow.size.toDouble() / climbing.size else null,
-                secondHalf = halves?.let { it.second / it.first - 1 },
             ),
-            halves, modes(s), best.map { it?.second }, spans(climbing), spans(slow), spans(effort),
-            if (halves != null) from..s.last().timestamp!! else null,
+            modes(s), best.map { it?.second }, spans(climbing), spans(slow), spans(effort),
         )
     }
 
@@ -130,25 +124,6 @@ object Insights {
 
     private val GRADES = doubleArrayOf(-3.0, -1.0, 1.0, 3.0, 5.0, 8.0, 12.0)
     private fun gradeBin(pct: Double) = GRADES.count { pct >= it }
-
-    /**
-     * Average pedaling power before and from [middle] on. Each gradient counts for as long as it was
-     * ridden in the half that has less of it, so a climb at the end does not look like more power.
-     */
-    private fun halves(pedaling: List<Sample>, middle: Long): Pair<Double, Double>? {
-        var w = 0
-        var a = 0.0
-        var b = 0.0
-        for (same in pedaling.groupBy { gradeBin(it.gradientPct) }.values) {
-            val (x, y) = same.partition { it.timestamp!! < middle }
-            val n = minOf(x.size, y.size)
-            if (n < 30) continue
-            w += n
-            a += n * x.map { it.riderPower }.average()
-            b += n * y.map { it.riderPower }.average()
-        }
-        return if (w >= 300) a / w to b / w else null
-    }
 
     /** The two assist modes with the most climbing on the same gradients; null without at least 500 m of it. */
     private fun modes(s: List<Sample>): Modes? {
@@ -260,30 +235,23 @@ object Insights {
             return Triple(x, r, outside(x, r))
         }
         range(m.figures.lowCadence, 100) { it.lowCadence }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            out += score to point("cadence", "Low cadence on climbs: $v%", "Below 60 rpm, usually ${span(r)}%", "cadence", m.slowClimbs,
+            out += score to point("cadence", "Climbing time below 60 rpm: $v%", "Usually ${span(r)}%", "cadence", m.slowClimbs,
                 "band" to band(v, r, "%", 0, 100, "gear"))
         }
         range(m.figures.riderShare, 100) { it.riderShare }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            out += score to point("share", "Rider did $v% of climbing work", "Usually ${span(r)}%", "power", m.climbs, "split" to v)
+            out += score to point("share", "Rider $v%, motor ${100 - v}% of power on climbs", "Rider usually ${span(r)}%", "power", m.climbs, "split" to v)
         }
         range(m.figures.effortHr, 1) { it.effortHr }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            out += score to point("heart", "Heart rate $v bpm, usually ${span(r)}", "At 80–140 W rider power", "hr", m.effort,
+            out += score to point("heart", "Heart rate $v bpm, usually ${span(r)}", "When pedaling at 80–140 W", "hr", m.effort,
                 "band" to band(v, r, " bpm", minOf(v, r.first) - 20, maxOf(v, r.last) + 20, "hr"))
-        }
-        range(m.figures.secondHalf, 100) { it.secondHalf }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            val (a, b) = m.halves ?: return@let
-            val title = if (v == 0) "Rider power the same in both halves" else "Rider power ${if (v < 0) "down" else "up"} ${abs(v)}% in second half"
-            val usually = if (r.first == r.last) "${signed(r.first)}%" else "${signed(r.first)}% to ${signed(r.last)}%"
-            out += score to point("half", title, "On similar gradients, usually $usually", "power", listOfNotNull(m.secondHalfAt),
-                "bars" to listOf(bar("First half", a, "W", "you"), bar("Second half", b, "W", "you")))
         }
         bestPoint(me, m, before)?.let(out::add)
         m.modes?.let { x ->
             val more = ((x.highWhPerKm / x.lowWhPerKm - 1) * 100).roundToInt()
             val per = if (metric) 1.0 else 1.609344
             val unit = if (metric) "Wh/km" else "Wh/mi"
-            if (more >= 15) out += 0.5 to point("modes", "${modeName(x.high)} used $more% more than ${modeName(x.low)}",
-                "Motor energy per ${if (metric) "km" else "mile"} on similar climbs", "assist", m.climbs,
+            if (more >= 15) out += 0.5 to point("modes", "${modeName(x.high)} used $more% more motor energy than ${modeName(x.low)}",
+                "Per ${if (metric) "km" else "mile"}, on similar climbs", "assist", m.climbs,
                 "bars" to listOf(bar(modeName(x.low), x.lowWhPerKm * per, unit, "assist${x.low}"), bar(modeName(x.high), x.highWhPerKm * per, unit, "assist${x.high}")))
         }
         val battery = out.firstOrNull { it.second["key"] == "battery" }
@@ -321,7 +289,7 @@ object Insights {
         }.maxByOrNull { i -> m.figures.best[i]!! / recent.mapNotNull { it.figures.best[i] }.max() } ?: return null
         val old = recent.mapNotNull { it.figures.best[i] }.max()
         val now = m.figures.best[i]!!
-        return 1.5 + (now / old - 1) * 10 to point("best", "Best ${BEST_NAME[i]} in 90 days", "Average rider power", "power", listOfNotNull(m.bestAt[i]),
+        return 1.5 + (now / old - 1) * 10 to point("best", "Highest ${BEST_NAME[i]} average power in 90 days", "Rider power", "power", listOfNotNull(m.bestAt[i]),
             "bars" to listOf(bar("This ride", now, "W", "you"), bar("Previous best", old, "W", "mute")))
     }
 
@@ -348,6 +316,8 @@ object Insights {
 
     // ------------------------------------------------------------ trends
 
+    private fun split(rider: Int) = "Rider $rider%, motor ${100 - rider}%"
+
     private class Kind(
         val key: String, val title: String, val sub: String, val unit: String, val color: String,
         /** The smallest change that is called one. */
@@ -355,12 +325,11 @@ object Insights {
     )
 
     private val KINDS = BEST_S.indices.map { i ->
-        Kind("best${BEST_S[i]}", "Best effort", "Highest average rider power", "W", "you", 5.0, "Best ${BEST_NAME[i]}") { it.figures.best[i] }
+        Kind("best${BEST_S[i]}", "Highest average rider power", "", "W", "you", 5.0, "Highest ${BEST_NAME[i]} average power") { it.figures.best[i] }
     } + listOf(
-        Kind("heart", "Heart rate at the same effort", "At 80–140 W rider power", "bpm", "hr", 3.0, "Heart rate at the same effort") { it.figures.effortHr },
-        Kind("share", "Rider share of climbing", "The motor did the rest", "%", "you", 3.0, "Rider share of climbing") { it.figures.riderShare?.times(100) },
-        Kind("cadence", "Low cadence on climbs", "Climbing time below 60 rpm", "%", "gear", 4.0, "Low cadence on climbs") { it.figures.lowCadence?.times(100) },
-        Kind("half", "Second-half power", "Compared with the first half, on similar gradients", "%", "you", 4.0, "Second-half power") { it.figures.secondHalf?.times(100) },
+        Kind("heart", "Heart rate when pedaling at 80–140 W", "Average for each ride", "bpm", "hr", 3.0, "Heart rate when pedaling at 80–140 W") { it.figures.effortHr },
+        Kind("share", "Rider and motor power on climbs", "", "%", "you", 3.0, "Rider’s part of power on climbs") { it.figures.riderShare?.times(100) },
+        Kind("cadence", "Climbing time below 60 rpm", "", "%", "gear", 4.0, "Climbing time below 60 rpm") { it.figures.lowCadence?.times(100) },
     )
 
     /**
@@ -378,13 +347,13 @@ object Insights {
         val compared = rides.filter { it.compared }
         val shown = compared.filter { it.start >= from }
         val against = againstUsual(compared)
-        val battery = Kind("battery", "Battery use compared with usual", "For each ride’s distance and climbing", "%", "drain", 6.0, "Battery use") { against[it.id] }
+        val battery = Kind("battery", "Battery used for the distance and climbing", "Above 0 is more than usual", "%", "drain", 6.0, "Battery used for the distance and climbing") { against[it.id] }
         val changed = ArrayList<Map<String, Any?>>()
         val steady = ArrayList<String>()
         val series = (KINDS + battery).mapNotNull { k ->
             if (compared.none { k.value(it) != null }) return@mapNotNull null // never recorded, e.g. no heart-rate strap
             val pts = shown.mapNotNull { e -> k.value(e)?.let { e to it } }
-            val signs = k.key == "half" || k.key == "battery"
+            val signs = k.key == "battery"
             val text = { v: Double -> if (signs) signed(v.roundToInt()) else "${v.roundToInt()}" }
             val best = k.key.startsWith("best")
             val c = change(pts.map { it.second }, k.step)
@@ -397,7 +366,8 @@ object Insights {
             val mean = pts.map { it.second }.takeIf { it.isNotEmpty() }?.average()
             val big = if (best) pts.maxOfOrNull { it.second } else c?.last ?: mean
             linkedMapOf(
-                "key" to k.key, "title" to k.title, "sub" to k.sub, "unit" to k.unit, "color" to k.color, "signed" to signs,
+                "key" to k.key, "title" to k.title,
+                "sub" to if (k.key == "share" && big != null) split(big.roundToInt()) else k.sub, "unit" to k.unit, "color" to k.color, "signed" to signs,
                 "value" to big?.let(text),
                 "status" to when {
                     mean == null -> "No data"

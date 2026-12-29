@@ -60,6 +60,7 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /*
  * "Ride insights" on a ride's page and "Trends" on the Rides tab. The figures and their texts
@@ -278,13 +279,20 @@ private fun TrendHead(title: String, sub: String, value: String?, unit: String, 
     Row(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-            Text(sub, fontSize = 12.5.sp, color = c.ink2, modifier = Modifier.padding(top = 2.dp))
+            if (sub.isNotEmpty()) Text(sub, fontSize = 12.5.sp, color = c.ink2, modifier = Modifier.padding(top = 2.dp))
         }
         Column(Modifier.padding(start = 10.dp), horizontalAlignment = Alignment.End) {
             if (value != null) Num(value, 24, unit = unit, onBaseline = true) else Text("—", style = AvxType.num(24), color = c.mute)
             Text(status, fontSize = 12.5.sp, color = c.ink2)
         }
     }
+}
+
+/** A ride's value in words, where the number alone does not say what it is. */
+private fun reading(key: String, v: Int): String? = when (key) {
+    "share" -> "rider $v%, motor ${100 - v}%"
+    "battery" -> if (v == 0) "as usual" else "${abs(v)}% ${if (v > 0) "more" else "less"} than usual"
+    else -> null
 }
 
 private class Dot(val id: Int, val t: Long, val v: Float)
@@ -338,7 +346,7 @@ private fun TrendCard(s: JSONObject, t: JSONObject, onRide: (Int) -> Unit, choic
         }
         picked?.let { d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${Units.date(d.t * 1000)}: ${say(d.v)}$unit", fontSize = 13.sp, color = c.ink, modifier = Modifier.weight(1f))
+                Text("${Units.date(d.t * 1000)}: ${reading(s.getString("key"), d.v.roundToInt()) ?: (say(d.v) + unit)}", fontSize = 13.sp, color = c.ink, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onRide(d.id) }) { Text("Open ride") }
             }
         }
@@ -351,7 +359,7 @@ private fun WeeksPanel(w: JSONObject) {
     val c = Avx.c
     val weeks = remember(w) { w.getJSONArray("weeks").objects().map { LocalDate.parse(it.getString("start")) to it.getDouble("hours").toFloat() } }
     Panel {
-        TrendHead("Moving time", "Hours per week", w.getString("average"), "h", "Average per week")
+        TrendHead("Moving hours per week", "", w.getString("average"), "h", "Average")
         val top = weeks.maxOf { it.second }
         val step = listOf(1, 2, 5, 10, 20, 50).first { top / it <= 4 }
         val hi = maxOf(1, kotlin.math.ceil(top / step).toInt()) * step
