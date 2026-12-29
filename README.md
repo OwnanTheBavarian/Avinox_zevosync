@@ -29,9 +29,13 @@ folder, Google Drive included.
 | **Riding** | **Light and dark** | **Spacers and symptoms** |
 | <img src="docs/screenshots/phone-discharging.gif" width="240" alt="The live battery dropping while riding, its color fading from green to amber to red"> | <img src="docs/screenshots/phone-theme.gif" width="240" alt="Switching to the light theme, going through Rides, Bike and Settings, switching back to dark and returning to Home"> | <img src="docs/screenshots/phone-symptoms.gif" width="240" alt="Setting the fork's volume spacers, then picking the symptom Fork bottoms out too easily and applying its spacer change"> |
 
-| Home | Rides | Ride | Bike | Live ride | Suspension | Settings |
-|------|-------|------|------|-----------|------------|----------|
-| ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Live ride](docs/screenshots/phone-live.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
+| Home | Rides | Ride | Ride insights | Trends |
+|---|---|---|---|---|
+| ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Ride insights](docs/screenshots/phone-insights.png) | ![Trends](docs/screenshots/phone-trends.png) |
+
+| Merging rides | Bike | Live ride | Suspension | Settings |
+|---|---|---|---|---|
+| ![Merging rides](docs/screenshots/phone-merge.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Live ride](docs/screenshots/phone-live.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
 The fork and shock pages, with each part's specifications and dials:
 
@@ -42,6 +46,7 @@ The dashboard, served from the phone to a desktop browser:
 
 ![Dashboard overview](docs/screenshots/web-overview.png)
 ![A ride on the dashboard](docs/screenshots/web-ride.png)
+![Trends on the dashboard](docs/screenshots/web-trends.png)
 ![Suspension setup on the dashboard](docs/screenshots/web-suspension.png)
 
 The screenshots use made-up demo rides: a placeholder serial and routes drawn
