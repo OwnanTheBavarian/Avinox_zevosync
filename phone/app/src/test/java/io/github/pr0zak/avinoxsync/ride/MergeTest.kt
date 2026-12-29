@@ -55,6 +55,16 @@ class MergeTest {
         assertEquals(plain.size + 2 * 7, whole.size)
     }
 
+    @Test fun a_pause_lies_between_the_samples_and_not_only_the_headers() {
+        // The first part's last sample is 2 s past its end, the second's first is 1 s before its start.
+        val late = a.copy(samples = a.samples + a.samples.last().copy(timestamp = 1_602))
+        val early = b.copy(samples = listOf(b.samples[0].copy(timestamp = 4_999)) + b.samples)
+        assertEquals(listOf(1_602L to 4_999L), Merge.of(listOf(late, early)).breaks)
+        // No time in between, or no samples after it: no pause.
+        assertEquals(emptyList<Any>(), Merge.of(listOf(a, part(8, 1_600, 10, 74).let { p -> p.copy(samples = p.samples.map { it.copy(timestamp = it.timestamp!! - 5) }) })).breaks)
+        assertEquals(emptyList<Any>(), Merge.of(listOf(a, b.copy(samples = emptyList()))).breaks)
+    }
+
     @Test fun meters_between_positions() {
         assertEquals(1112.0, Merge.meters(38.90 to -94.6, 38.91 to -94.6), 1.0)
         assertEquals(0.0, Merge.meters(38.9 to -94.6, 38.9 to -94.6), 0.0)

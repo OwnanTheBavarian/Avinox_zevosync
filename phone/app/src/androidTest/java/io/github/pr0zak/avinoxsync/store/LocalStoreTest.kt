@@ -138,6 +138,25 @@ class LocalStoreTest {
         assertFalse(merges.merge(ids(611))) // one ride is not a merge
     }
 
+    @Test fun a_merged_ride_with_a_missing_file_can_be_split() = runTest {
+        store.ingest(ride(631, start = 1_760_000_000), "x"); store.ingest(ride(632, start = 1_760_001_500), "x")
+        val merges = Merges(store)
+        val (first, second) = ids(631, 632)
+        assertTrue(merges.merge(listOf(first, second)))
+        assertTrue(store.rawFile(db.rides().ride(second)!!.rawSha256).delete())
+        val api = LocalApi(context, store)
+        assertNull(api.ride(first))
+        assertEquals(2, merges.shown(first)!!.parts.size) // what the ride page needs to offer Split
+        merges.split(first)
+        assertNotNull(api.ride(first))
+    }
+
+    @Test fun two_bikes_with_the_same_ride_number_are_both_exported() = runTest {
+        store.ingest(ride(641, gps = true), "x"); store.ingest(ride(641, gps = true, serial = "TESTSERIAL0002"), "x")
+        val ex = Archive.export(context, ByteArrayOutputStream(), store = store)
+        assertEquals(Triple(2, 2, 2), Triple(ex.rides, ex.gpx, ex.fit))
+    }
+
     @Test fun a_backup_brings_merges_back_once() = runTest {
         store.ingest(ride(621, start = 1_760_000_000, gps = true), "x"); store.ingest(ride(622, start = 1_760_001_500, gps = true), "x")
         Merges(store).merge(ids(621, 622))
@@ -228,12 +247,12 @@ class LocalStoreTest {
     private fun field(out: ByteArrayOutputStream, n: Int, v: Long) { varint(out, n.toLong() shl 3); varint(out, v) }
 
     /** A ride of [n] seconds at 18 km/h, battery stepping down, HR 120-139. */
-    private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0, gps: Boolean = false): ByteArray {
+    private fun ride(rideId: Long, n: Int = 600, start: Long = 1_760_000_000, extra: Int = 0, gps: Boolean = false, serial: String = "TESTSERIAL0001"): ByteArray {
         val h = ByteArray(RideParser.HEADER_SIZE)
         fun le32(p: Int, v: Long) { for (i in 0 until 4) h[p + i] = ((v ushr (8 * i)) and 0xFF).toByte() }
         le32(0, 0xA5A5A5A5L); h[4] = 8; le32(6, rideId); le32(10, start); le32(14, start + n)
         le32(22, 40.5f.toRawBits().toLong()); le32(26, 38.0f.toRawBits().toLong())
-        "TESTSERIAL0001".toByteArray().copyInto(h, 110)
+        serial.toByteArray().copyInto(h, 110)
         val out = ByteArrayOutputStream()
         out.write(h)
         for (i in 0 until n + extra) {

@@ -69,6 +69,7 @@ class BikeModel internal constructor(
     /** Lat/lon of the newest ride, for the mini route on Home. */
     var lastTrack by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
     private var lastTrackId = -1
+    private var lastTrackParts = 0
     var suspension by mutableStateOf<SuspensionSummary?>(null)
     internal var btTick by mutableIntStateOf(0)
     internal var watchKey by mutableIntStateOf(0)
@@ -103,11 +104,14 @@ class BikeModel internal constructor(
         if (all != null) rides = all
         ridesLoaded = true
         val newest = rides?.firstOrNull()?.optInt("id", -1) ?: -1
-        if (newest >= 0 && newest != lastTrackId) {
+        // A merged ride keeps its first part's id, so the number of parts counts too.
+        val parts = rides?.firstOrNull()?.optJSONArray("merged")?.length() ?: 0
+        if (newest >= 0 && (newest != lastTrackId || parts != lastTrackParts)) {
             val t = Syncer.fetchRide(context, newest)?.optJSONArray("track")
             if (t != null) {
                 lastTrack = parseTrack(t)
                 lastTrackId = newest
+                lastTrackParts = parts
             }
         }
     }

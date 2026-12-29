@@ -64,6 +64,8 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
         }
         val series = RideStats.series(stored).also { it["battery_drain_pct_per_km"] = d.perKm }
         val out = summary(s)
+        // Cadence is averaged over pedaling, which the parts' summaries do not count.
+        if (s.merged) out["avg_cadence"] = RideStats.summarize(r).avgCadence?.let { Py.roundInt(it) }
         out["track"] = RideStats.track(stored)
         out["series"] = series
         out["drain"] = linkedMapOf(

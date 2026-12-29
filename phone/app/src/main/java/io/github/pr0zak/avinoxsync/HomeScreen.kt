@@ -625,10 +625,11 @@ private fun LastRideCard(r: JSONObject, track: List<Pair<Double, Double>>, onAll
                     val secs = r.intOrNull("moving_time_s")
                     val ft = r.doubleOrNull("ascent_m")?.let { Units.elev(it).toInt() }
                     val b0 = r.intOrNull("battery_start"); val b1 = r.intOrNull("battery_end")
+                    val used = r.intOrNull("battery_used_pct") ?: if (b0 != null && b1 != null) b0 - b1 else null
                     MiniStat(secs?.let { hmm(it) } ?: "—", "moving", Modifier.weight(1f))
                     MiniStat(ft?.let { "%,d".format(it) } ?: "—", "${Units.elevUnit} up", Modifier.weight(1f))
                     MiniStat(
-                        if (b0 != null && b1 != null) (if (b1 > b0) "+${b1 - b0}" else "−${b0 - b1}") else "—", "% batt", Modifier.weight(1f),
+                        used?.let { if (it < 0) "+${-it}" else "−$it" } ?: "—", "% batt", Modifier.weight(1f),
                         color = if (b1 != null && b1 <= 20) c.crit else c.ink,
                     )
                 }

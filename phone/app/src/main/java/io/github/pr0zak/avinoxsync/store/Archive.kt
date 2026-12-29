@@ -99,18 +99,22 @@ object Archive {
             }
             // The tracks and activities are for other apps: a merged ride is one of each.
             if (gpx) {
+                val names = HashSet<String>()
                 for (s in shown) {
                     val row = s.row
                     val r = merges.read(s) ?: continue
                     val day = RideStats.iso(row.start).take(10)
+                    // Two bikes can have the same ride number on the same day.
+                    val plain = "${day}_${row.rideId}"
+                    val name = generateSequence(1) { it + 1 }.map { if (it == 1) plain else "${plain}_$it" }.first { names.add(it) }
                     Gpx.of(r, "Ride ${row.rideId}")?.let { g ->
-                        zip.putNextEntry(ZipEntry("gpx/${day}_${row.rideId}.gpx").apply { time = row.end * 1000 })
+                        zip.putNextEntry(ZipEntry("gpx/$name.gpx").apply { time = row.end * 1000 })
                         zip.write(g.toByteArray())
                         zip.closeEntry()
                         tracks++
                     }
                     Fit.of(r)?.let { f ->
-                        zip.putNextEntry(ZipEntry("fit/${day}_${row.rideId}.fit").apply { time = row.end * 1000 })
+                        zip.putNextEntry(ZipEntry("fit/$name.fit").apply { time = row.end * 1000 })
                         zip.write(f)
                         zip.closeEntry()
                         fits++

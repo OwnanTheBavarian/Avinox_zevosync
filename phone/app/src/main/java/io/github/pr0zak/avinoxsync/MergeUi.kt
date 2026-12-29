@@ -126,12 +126,32 @@ internal fun MergeButtons(id: Int, r: JSONObject, onChange: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } },
         )
-        "split" -> AlertDialog(
-            onDismissRequest = { ask = null },
-            title = { Text("Split ride?") },
-            text = { Text("The ${numbers.size} original rides are shown separately again.") },
-            confirmButton = { TextButton(onClick = { act { merges.split(id.toLong()) } }) { Text("Split") } },
-            dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } },
-        )
+        "split" -> SplitDialog(numbers.size, onDismiss = { ask = null }) { act { merges.split(id.toLong()) } }
+    }
+}
+
+@Composable
+private fun SplitDialog(parts: Int, onDismiss: () -> Unit, onSplit: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Split ride?") },
+    text = { Text("The $parts original rides are shown separately again.") },
+    confirmButton = { TextButton(onClick = onSplit) { Text("Split") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+)
+
+/** For a merged ride that cannot be opened because one of its files is missing or damaged: the others open again once it is split. */
+@Composable
+internal fun SplitUnreadable(id: Int, onChange: () -> Unit) {
+    val context = LocalContext.current
+    val merges = remember { Merges(LocalStore(context)) }
+    val scope = rememberCoroutineScope()
+    var parts by remember(id) { mutableStateOf(0) }
+    var ask by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) { parts = stored("reading the merged rides") { merges.shown(id.toLong())?.parts?.size } ?: 0 }
+    if (parts > 1) OutlinedButton(shape = AvxButtonShape, onClick = { ask = true }) { Text("Split") }
+    if (ask) SplitDialog(parts, onDismiss = { ask = false }) {
+        ask = false
+        parts = 0
+        scope.launch { stored("splitting") { merges.split(id.toLong()) }; onChange() }
     }
 }

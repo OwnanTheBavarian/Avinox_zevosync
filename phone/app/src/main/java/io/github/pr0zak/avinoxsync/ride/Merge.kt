@@ -35,8 +35,15 @@ object Merge {
             rideId = rides.first().rideId, start = rides.first().start, end = rides.last().end,
             ascentM = rides.sumOf { it.ascentM }, descentM = rides.sumOf { it.descentM },
             serial = rides.first().serial, samples = samples,
-            breaks = rides.zipWithNext { a, b -> a.end to b.start },
+            breaks = rides.zipWithNext { a, b -> pause(a, b) }.filterNotNull(),
         )
+    }
+
+    /** From the end of [a] to the start of [b]. A ride's samples can run a little past its own start and end; null when no time is left between. */
+    private fun pause(a: Ride, b: Ride): Pair<Long, Long>? {
+        val go = minOf(b.start, b.samples.mapNotNull { it.timestamp }.minOrNull() ?: return null)
+        val stop = maxOf(a.end, a.samples.mapNotNull { it.timestamp }.maxOrNull() ?: a.end)
+        return (stop to go).takeIf { stop < go }
     }
 
     /** Battery drain of each part on its own: a charge during the pause would hide what came after it. */

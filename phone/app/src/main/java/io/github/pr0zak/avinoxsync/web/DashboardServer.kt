@@ -368,7 +368,7 @@ class DashboardServer(
     }
 
     private suspend fun fields(): JSONObject {
-        val rows = LocalStore(context).db.rides().rides()
+        val rows = LocalApi(context).rows()
         val total = rows.sumOf { it.storedCount.toLong() }
         val per = rows.map { runCatching { JSONObject(it.fieldCounts) }.getOrDefault(JSONObject()) }
         val out = JSONArray()

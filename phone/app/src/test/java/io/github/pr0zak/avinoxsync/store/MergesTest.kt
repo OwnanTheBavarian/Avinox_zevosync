@@ -31,6 +31,11 @@ class MergesTest {
         assertEquals(2, twice.size)
     }
 
+    @Test fun rides_that_overlap_are_shown_separately() {
+        val longer = row(1).copy(end = 2_200)
+        assertEquals(2, Merges.arrange(listOf(longer, row(2)), listOf(Merges.Group("S", listOf(101, 102)))).size)
+    }
+
     @Test fun averages_are_weighted_and_gaps_ignored() {
         val r = Merges.combine(listOf(row(1, moving = 300, rider = 100.0), row(2, moving = 100, rider = 200.0)))
         assertEquals(125.0, r.avgRiderPowerW!!, 1e-9)
@@ -48,6 +53,9 @@ class MergesTest {
         assertEquals(0, charged(70, 69))
         assertEquals(0, charged(null, 90))
         assertEquals(0, charged(70, null))
+        // A part without battery readings does not hide the charge around it.
+        val three = listOf(row(1, b0 = 80, b1 = 60), row(2, b0 = null, b1 = null), row(3, b0 = 95, b1 = 75))
+        assertEquals(35, ShownRide(three[0], three).chargedPct)
     }
 
     @Test fun json_from_a_backup_is_checked() {

@@ -252,6 +252,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                     Text("The ride file could not be read.",
                         color = c.ink2, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                     TextButton(onClick = { attempt++ }, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
+                    SplitUnreadable(id) { attempt++ }
                 } else CircularProgressIndicator()
             }
         }

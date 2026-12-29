@@ -15,7 +15,8 @@ data class ShownRide(val row: RideRow, val parts: List<RideRow>) {
     val merged get() = parts.size > 1
 
     /** Battery charged between the parts, in %. A rise of 1 or 2 % is the gauge settling, not a charge. */
-    val chargedPct: Int get() = parts.zipWithNext { a, b -> (b.batteryStart ?: 0) - (a.batteryEnd ?: b.batteryStart ?: 0) }.filter { it > 2 }.sum()
+    val chargedPct: Int get() = parts.filter { it.batteryStart != null && it.batteryEnd != null }
+        .zipWithNext { a, b -> b.batteryStart!! - a.batteryEnd!! }.filter { it > 2 }.sum()
 }
 
 /** Rides that follow each other closely enough to be one outing. */
@@ -47,8 +48,8 @@ class Merges(private val store: LocalStore) {
         val bike = all.filter { it.row.serial == me.row.serial }.sortedBy { it.row.start }
         val at = bike.indexOf(me)
         return listOfNotNull(
-            bike.getOrNull(at - 1)?.takeIf { fits(it, me, NEIGHBOR_GAP_S) },
-            bike.getOrNull(at + 1)?.takeIf { fits(me, it, NEIGHBOR_GAP_S) },
+            bike.getOrNull(at - 1)?.takeIf { fits(it, me, NEIGHBOR_GAP_S) && it.parts.size + me.parts.size <= MAX_PARTS },
+            bike.getOrNull(at + 1)?.takeIf { fits(me, it, NEIGHBOR_GAP_S) && it.parts.size + me.parts.size <= MAX_PARTS },
         )
     }
 
@@ -67,8 +68,8 @@ class Merges(private val store: LocalStore) {
     suspend fun split(id: Long) = store.db.withTransaction {
         val s = saved()
         val me = arrange(dao.rides(), s.groups).firstOrNull { r -> r.merged && r.parts.any { it.id == id } } ?: return@withTransaction
-        val numbers = me.parts.map { it.rideId }
-        save(Saved(s.groups.filterNot { it.serial == me.row.serial && it.rides == numbers }, s.skipped + pairs(me.parts)))
+        val numbers = me.parts.map { it.rideId }.toSet()
+        save(Saved(s.groups.filterNot { it.serial == me.row.serial && it.rides.toSet() == numbers }, s.skipped + pairs(me.parts)))
     }
 
     /** Does not suggest these rides again. */
@@ -173,6 +174,8 @@ class Merges(private val store: LocalStore) {
             for (g in groups) {
                 val parts = g.rides.mapNotNull { by[g.serial to it] }.sortedBy { it.start }
                 if (parts.size < 2 || parts.size != g.rides.size || parts.any { it.id in used }) continue
+                // A longer file received later can make them overlap: then they are separate again.
+                if (!inOrder(parts)) continue
                 used += parts.map { it.id }
                 out.add(ShownRide(combine(parts), parts))
             }
