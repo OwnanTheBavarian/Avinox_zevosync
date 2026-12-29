@@ -68,11 +68,11 @@ The dashboard address and passcode shown are examples.
   stretch.
 - **Ride insights:** a card on each ride with up to three points compared with
   earlier rides on the same bike, such as battery used for the distance and
-  climbing, rider and motor power on climbs, and climbing time below 60 rpm.
-- **Trends:** highest average rider power, heart rate when pedaling at 80–140 W,
-  rider and motor power on climbs, climbing time below 60 rpm, battery used
-  for the distance and climbing, and moving hours per week across rides, for 90 days,
-  this year or all time.
+  climbing, pedaling and motor power on climbs, and slow pedaling on climbs.
+- **Trends:** highest pedaling power, heart rate during moderate pedaling,
+  pedaling and motor power on climbs, slow pedaling on climbs, battery used
+  compared with usual and riding time per week, for 90 days, this year or all
+  time.
 - **Bike:** a drawing of the bike with the battery level and temperatures, the
   odometer, battery health, charge cycles, the bike's range estimate in each
   assist mode, the suspension setup, and power on and off.

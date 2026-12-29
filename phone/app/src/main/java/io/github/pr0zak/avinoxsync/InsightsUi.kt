@@ -195,7 +195,7 @@ private fun Split(rider: Int) {
         Box(Modifier.weight((100 - rider).coerceIn(1, 99).toFloat()).fillMaxHeight().background(c.motor))
     }
     Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Key(c.you, "Rider $rider%"); Key(c.motor, "Motor ${100 - rider}%")
+        Key(c.you, "Pedaling $rider%"); Key(c.motor, "Motor ${100 - rider}%")
     }
 }
 
@@ -221,7 +221,7 @@ internal fun LazyListScope.trends(t: JSONObject?, failed: Boolean, range: String
         Column {
             Segments(TREND_RANGES.map { it.second }, TREND_RANGES.indexOfFirst { it.first == range }.coerceAtLeast(0)) { onRange(TREND_RANGES[it].first) }
             if (t != null && t.getInt("rides") > 0) Text(
-                "${t.getInt("rides")} ${if (t.getInt("rides") == 1) "ride" else "rides"}. Each dot is a ride, the line is the trend.",
+                "${t.getInt("rides")} ${if (t.getInt("rides") == 1) "ride" else "rides"}. Each dot is a ride. The line is the trend.",
                 fontSize = 12.5.sp, color = Avx.c.mute, modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -252,7 +252,7 @@ internal fun LazyListScope.trends(t: JSONObject?, failed: Boolean, range: String
     }
     t.optJSONObject("weeks")?.let { w -> item(key = "trend-weeks") { WeeksPanel(w) } }
     if (t.getInt("rides") > 0) item(key = "trend-foot") {
-        Text("Rides under ${if (Units.metric) "3.2 km" else "2 miles"} only count in the moving time.", fontSize = 12.sp, color = Avx.c.mute)
+        Text("Rides under ${if (Units.metric) "3.2 km" else "2 miles"} only count toward riding time.", fontSize = 12.sp, color = Avx.c.mute)
     }
 }
 
@@ -262,7 +262,7 @@ private fun TrendSummary(t: JSONObject, range: Pair<String, String>) {
     val rows = t.getJSONArray("summary").objects()
     Panel {
         Text(if (range.first == "90") "Last 90 days" else range.second, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-        if (rows.isEmpty()) Text("Changes are shown from ${t.getInt("need")} rides", fontSize = 13.sp, color = c.ink2, modifier = Modifier.padding(top = 4.dp))
+        if (rows.isEmpty()) Text("Needs ${t.getInt("need")} rides to show changes", fontSize = 13.sp, color = c.ink2, modifier = Modifier.padding(top = 4.dp))
         rows.forEachIndexed { i, r ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -290,7 +290,7 @@ private fun TrendHead(title: String, sub: String, value: String?, unit: String, 
 
 /** A ride's value in words, where the number alone does not say what it is. */
 private fun reading(key: String, v: Int): String? = when (key) {
-    "share" -> "rider $v%, motor ${100 - v}%"
+    "share" -> "$v% pedaling, ${100 - v}% motor"
     "battery" -> if (v == 0) "as usual" else "${abs(v)}% ${if (v > 0) "more" else "less"} than usual"
     else -> null
 }
@@ -359,14 +359,14 @@ private fun WeeksPanel(w: JSONObject) {
     val c = Avx.c
     val weeks = remember(w) { w.getJSONArray("weeks").objects().map { LocalDate.parse(it.getString("start")) to it.getDouble("hours").toFloat() } }
     Panel {
-        TrendHead("Moving hours per week", "", w.getString("average"), "h", "Average")
+        TrendHead("Riding time per week", "", w.getString("average"), "h", "Average")
         val top = weeks.maxOf { it.second }
         val step = listOf(1, 2, 5, 10, 20, 50).first { top / it <= 4 }
         val hi = maxOf(1, kotlin.math.ceil(top / step).toInt()) * step
         val measure = rememberTextMeasurer()
         val zone = ZoneId.systemDefault()
         Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(136.dp)
-            .semantics { contentDescription = "Moving hours per week, oldest first: " + weeks.joinToString(", ") { "%.1f".format(Locale.US, it.second) } }) {
+            .semantics { contentDescription = "Riding hours per week, oldest first: " + weeks.joinToString(", ") { "%.1f".format(Locale.US, it.second) } }) {
             val a = area()
             grid(measure, a, 0f, hi.toFloat(), step, false, c)
             val bw = (a.right - a.left) / weeks.size

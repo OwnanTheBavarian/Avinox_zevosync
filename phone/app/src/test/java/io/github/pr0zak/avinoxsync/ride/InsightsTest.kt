@@ -102,7 +102,7 @@ class InsightsTest {
         val p = card(entry(20), past).single()
         assertEquals("20% battery used", p["title"])
         assertEquals("Range at this rate: about 30 miles", p["sub"])
-        assertEquals("Comparing needs 10 earlier rides, 9 so far", p["note"])
+        assertEquals("Needs 10 earlier rides to compare, 9 so far", p["note"])
         assertEquals("Range at this rate: about 50 km", card(entry(20), past, metric = true).single()["sub"])
     }
 
@@ -130,7 +130,7 @@ class InsightsTest {
         fun f(w: Double) = Insights.Figures(listOf(300.0, w, 100.0))
         val past = (1..10).map { entry(it, null, f = f(300.0)) } + (200..204).map { entry(it, null, f = f(180.0 + it - 200)) }
         val p = card(entry(210, null, f = f(200.0)), past).single()
-        assertEquals("Highest 5-minute average power in 90 days", p["title"])
+        assertEquals("Highest 5-minute pedaling power in 90 days", p["title"])
         assertEquals(listOf(200, 184), (p["bars"] as List<*>).map { (it as Map<*, *>)["value"] })
         assertEquals(emptyList<Any>(), card(entry(210, null, f = f(184.3)), past)) // the same number is not a best
     }
@@ -161,14 +161,16 @@ class InsightsTest {
         assertEquals("Recent average 133 W", best["status"])
         assertEquals(40, (best["points"] as List<*>).size)
         assertEquals(40, (best["line"] as List<*>).size)
-        assertEquals("Steady", series["share"]!!["status"])
-        assertEquals("Rider 35%, motor 65%", series["share"]!!["sub"])
+        assertEquals("About the same", series["share"]!!["status"])
+        assertEquals("35% pedaling, 65% motor", series["share"]!!["sub"])
         // Every ride used the same, so from the eleventh on each one is as usual.
         assertEquals(30, (series["battery"]!!["points"] as List<*>).size)
         assertEquals("0", series["battery"]!!["value"])
         assertEquals(listOf(
-            mapOf("name" to "Highest 5-minute average power", "text" to "Up from 106 to 133 W"),
-            mapOf("name" to "Rider’s part of power on climbs, climbing time below 60 rpm, battery used for the distance and climbing", "text" to "Steady"),
+            mapOf("name" to "Highest 5-minute pedaling power", "text" to "Up from 106 to 133 W"),
+            mapOf("name" to "Pedaling part on climbs", "text" to "About the same"),
+            mapOf("name" to "Slow pedaling on climbs", "text" to "About the same"),
+            mapOf("name" to "Battery used compared with usual", "text" to "About the same"),
         ), all["summary"])
         val weeks = t["weeks"] as Map<String, Any?>
         assertEquals(13, (weeks["weeks"] as List<*>).size)

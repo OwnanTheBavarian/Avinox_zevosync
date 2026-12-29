@@ -124,13 +124,13 @@ test("trends show the summary and a chart per figure, and a dot opens its ride",
   await expect(page.locator(".nav a[aria-current=page]")).toHaveText("Trends");
   await expect(page.locator("#sub")).toContainText("12 rides");
   await expect(page.locator(".trendsum")).toContainText("Up from 114 to 126 W");
-  const best = page.locator(".trend").filter({ hasText: "Highest average rider power" });
+  const best = page.locator(".trend").filter({ hasText: "Highest pedaling power" });
   await expect(best.locator(".tdot")).toHaveCount(12);
   await expect(best.locator(".tv")).toContainText("121");
   await best.getByRole("button", { name: "30 s" }).click();
   await expect(best.locator(".tv")).toContainText("221");
-  await expect(page.locator(".trend").filter({ hasText: "Battery used" })).toContainText("No data in these dates.");
-  await expect(page.locator(".trend").filter({ hasText: "Moving hours per week" }).locator(".bar")).toHaveCount(3);
+  await expect(page.locator(".trend").filter({ hasText: "battery than usual" })).toContainText("No data in these dates.");
+  await expect(page.locator(".trend").filter({ hasText: "Riding time per week" }).locator(".bar")).toHaveCount(3);
   await page.getByRole("button", { name: "All time" }).click();
   await expect(page.locator(".trendsum h3")).toHaveText("All time");
   await best.locator(".tdot").last().click({ force: true });

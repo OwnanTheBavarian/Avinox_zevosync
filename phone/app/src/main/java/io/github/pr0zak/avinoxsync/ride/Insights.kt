@@ -235,14 +235,14 @@ object Insights {
             return Triple(x, r, outside(x, r))
         }
         range(m.figures.lowCadence, 100) { it.lowCadence }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            out += score to point("cadence", "Climbing time below 60 rpm: $v%", "Usually ${span(r)}%", "cadence", m.slowClimbs,
+            out += score to point("cadence", "Slow pedaling for $v% of climbing", "Below 60 rpm, usually ${span(r)}%", "cadence", m.slowClimbs,
                 "band" to band(v, r, "%", 0, 100, "gear"))
         }
         range(m.figures.riderShare, 100) { it.riderShare }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            out += score to point("share", "Rider $v%, motor ${100 - v}% of power on climbs", "Rider usually ${span(r)}%", "power", m.climbs, "split" to v)
+            out += score to point("share", "${split(v)} on climbs", "Pedaling is usually ${span(r)}%", "power", m.climbs, "split" to v)
         }
         range(m.figures.effortHr, 1) { it.effortHr }?.takeIf { it.third > 0 }?.let { (v, r, score) ->
-            out += score to point("heart", "Heart rate $v bpm, usually ${span(r)}", "When pedaling at 80–140 W", "hr", m.effort,
+            out += score to point("heart", "Heart rate $v bpm, usually ${span(r)}", "During moderate pedaling, 80–140 W", "hr", m.effort,
                 "band" to band(v, r, " bpm", minOf(v, r.first) - 20, maxOf(v, r.last) + 20, "hr"))
         }
         bestPoint(me, m, before)?.let(out::add)
@@ -272,7 +272,7 @@ object Insights {
                 "Range at this rate: about ${if (d < 20) d.roundToInt() else (d / 5).roundToInt() * 5} ${if (metric) "km" else "miles"}"
             }
             return 0.0 to point("battery", "$used% battery used", range ?: "", "drain", none,
-                "note" to "Comparing needs $NEED earlier rides, $n so far")
+                "note" to "Needs $NEED earlier rides to compare, $n so far")
         }
         val r = u.start.roundToInt()..u.endInclusive.roundToInt()
         return outside(used, r) to point("battery", "$used% battery used, usually ${span(r)}%", "For this distance and climbing", "drain", none,
@@ -289,7 +289,7 @@ object Insights {
         }.maxByOrNull { i -> m.figures.best[i]!! / recent.mapNotNull { it.figures.best[i] }.max() } ?: return null
         val old = recent.mapNotNull { it.figures.best[i] }.max()
         val now = m.figures.best[i]!!
-        return 1.5 + (now / old - 1) * 10 to point("best", "Highest ${BEST_NAME[i]} average power in 90 days", "Rider power", "power", listOfNotNull(m.bestAt[i]),
+        return 1.5 + (now / old - 1) * 10 to point("best", "Highest ${BEST_NAME[i]} pedaling power in 90 days", "", "power", listOfNotNull(m.bestAt[i]),
             "bars" to listOf(bar("This ride", now, "W", "you"), bar("Previous best", old, "W", "mute")))
     }
 
@@ -316,20 +316,21 @@ object Insights {
 
     // ------------------------------------------------------------ trends
 
-    private fun split(rider: Int) = "Rider $rider%, motor ${100 - rider}%"
+    private const val SAME = "About the same"
+    private fun split(rider: Int) = "$rider% pedaling, ${100 - rider}% motor"
 
     private class Kind(
         val key: String, val title: String, val sub: String, val unit: String, val color: String,
         /** The smallest change that is called one. */
-        val step: Double, val name: String, val value: (Entry) -> Double?,
+        val step: Double, val name: String = title, val value: (Entry) -> Double?,
     )
 
     private val KINDS = BEST_S.indices.map { i ->
-        Kind("best${BEST_S[i]}", "Highest average rider power", "", "W", "you", 5.0, "Highest ${BEST_NAME[i]} average power") { it.figures.best[i] }
+        Kind("best${BEST_S[i]}", "Highest pedaling power", "${BEST_NAME[i]} average".replaceFirstChar { it.uppercase() }, "W", "you", 5.0, "Highest ${BEST_NAME[i]} pedaling power") { it.figures.best[i] }
     } + listOf(
-        Kind("heart", "Heart rate when pedaling at 80–140 W", "Average for each ride", "bpm", "hr", 3.0, "Heart rate when pedaling at 80–140 W") { it.figures.effortHr },
-        Kind("share", "Rider and motor power on climbs", "", "%", "you", 3.0, "Rider’s part of power on climbs") { it.figures.riderShare?.times(100) },
-        Kind("cadence", "Climbing time below 60 rpm", "", "%", "gear", 4.0, "Climbing time below 60 rpm") { it.figures.lowCadence?.times(100) },
+        Kind("heart", "Heart rate during moderate pedaling", "Average while pedaling at 80–140 W", "bpm", "hr", 3.0) { it.figures.effortHr },
+        Kind("share", "Pedaling and motor on climbs", "", "%", "you", 3.0, "Pedaling part on climbs") { it.figures.riderShare?.times(100) },
+        Kind("cadence", "Slow pedaling on climbs", "Part of climbing time below 60 rpm", "%", "gear", 4.0) { it.figures.lowCadence?.times(100) },
     )
 
     /**
@@ -347,9 +348,9 @@ object Insights {
         val compared = rides.filter { it.compared }
         val shown = compared.filter { it.start >= from }
         val against = againstUsual(compared)
-        val battery = Kind("battery", "Battery used for the distance and climbing", "Above 0 is more than usual", "%", "drain", 6.0, "Battery used for the distance and climbing") { against[it.id] }
+        val battery = Kind("battery", "More or less battery than usual", "For the distance and climbing", "%", "drain", 6.0, "Battery used compared with usual") { against[it.id] }
         val changed = ArrayList<Map<String, Any?>>()
-        val steady = ArrayList<String>()
+        val same = ArrayList<Map<String, Any?>>()
         val series = (KINDS + battery).mapNotNull { k ->
             if (compared.none { k.value(it) != null }) return@mapNotNull null // never recorded, e.g. no heart-rate strap
             val pts = shown.mapNotNull { e -> k.value(e)?.let { e to it } }
@@ -360,7 +361,7 @@ object Insights {
             val unit = if (k.unit == "%") "%" else " ${k.unit}"
             if (c != null && (!best || k.key == "best300")) {
                 val what = when { c.up == null -> null; c.up -> "Up"; else -> "Down" }
-                if (what == null) steady += k.name else changed += linkedMapOf("name" to k.name,
+                if (what == null) same += linkedMapOf("name" to k.name, "text" to SAME) else changed += linkedMapOf("name" to k.name,
                     "text" to "$what from ${text(c.first)}${if (k.unit == "%") "%" else ""} to ${text(c.last)}$unit")
             }
             val mean = pts.map { it.second }.takeIf { it.isNotEmpty() }?.average()
@@ -373,7 +374,7 @@ object Insights {
                     mean == null -> "No data"
                     best -> "Recent average ${text(c?.last ?: mean)}$unit"
                     c == null -> if (pts.size == 1) "1 ride" else "Average of ${pts.size} rides"
-                    c.up == null -> "Steady"
+                    c.up == null -> SAME
                     else -> "${if (c.up) "Up" else "Down"} from ${text(c.first)}$unit"
                 },
                 "points" to pts.map { (e, v) -> linkedMapOf("id" to e.id, "t" to e.start, "v" to Py.round(v, 1)) },
@@ -381,11 +382,9 @@ object Insights {
                 "axis" to axis(pts.map { it.second }, signs),
             )
         }
-        if (steady.isNotEmpty()) changed += linkedMapOf(
-            "name" to steady.mapIndexed { i, s -> if (i == 0) s else s.replaceFirstChar { it.lowercase() } }.joinToString(", "), "text" to "Steady")
         return linkedMapOf(
             "range" to range, "rides" to shown.size, "need" to NEED, "from" to shown.firstOrNull()?.start, "to" to shown.lastOrNull()?.start,
-            "summary" to changed, "series" to series, "weeks" to weeks(rides, range, today, zone),
+            "summary" to changed + same, "series" to series, "weeks" to weeks(rides, range, today, zone),
         )
     }
 

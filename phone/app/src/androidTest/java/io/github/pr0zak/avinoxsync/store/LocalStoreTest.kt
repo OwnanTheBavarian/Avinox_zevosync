@@ -277,7 +277,7 @@ class LocalStoreTest {
         val ids = api.rides().map { it.getLong("id") } // newest first
         val p = api.insights(ids[0], metric = false)!!.getJSONArray("points").getJSONObject(0)
         assertEquals("8% battery used, usually 8%", p.getString("title"))
-        assertEquals("Comparing needs 10 earlier rides, 2 so far", api.insights(ids[9], metric = false)!!.getJSONArray("points").getJSONObject(0).getString("note"))
+        assertEquals("Needs 10 earlier rides to compare, 2 so far", api.insights(ids[9], metric = false)!!.getJSONArray("points").getJSONObject(0).getString("note"))
         assertNull(api.insights(999_999, metric = false))
 
         val all = api.trends("all")

@@ -1645,7 +1645,7 @@ function insightPoint(p, onClick) {
   }
   if (p.split != null) {
     body.push(el("div", { class: "isplit" }, el("i", { style: `flex:${p.split};background:var(--you)` }), el("i", { style: `flex:${100 - p.split};background:var(--motor)` })),
-      el("div", { class: "keys" }, key("var(--you)", `Rider ${p.split}%`), key("var(--motor)", `Motor ${100 - p.split}%`)));
+      el("div", { class: "keys" }, key("var(--you)", `Pedaling ${p.split}%`), key("var(--motor)", `Motor ${100 - p.split}%`)));
   }
   return el("button", { type: "button", class: "insight", "data-key": p.key, "aria-pressed": "false", title: "Show in the charts and on the map", onclick: onClick },
     el("b", { text: p.title }), p.sub ? el("span", { class: "isub", text: p.sub }) : null, p.note ? el("span", { class: "note", text: p.note }) : null, ...body);
@@ -1667,16 +1667,16 @@ async function renderTrends() {
     onclick: () => { trendRange = k; store.set("avinox-trend-range", k); render(); },
   }))));
   const min = units === "mi" ? "2 miles" : "3.2 km";
-  const weeks = t.weeks ? trendCard({ title: "Moving hours per week", value: t.weeks.average, unit: "h", status: "Average" },
+  const weeks = t.weeks ? trendCard({ title: "Riding time per week", value: t.weeks.average, unit: "h", status: "Average" },
     columnChart(t.weeks.weeks.map((w) => {
       const d = new Date(`${w.start}T12:00:00`);
       return { value: w.hours, label: `Week of ${shortDate.format(d)}`, tick: shortDate.format(d) };
-    }), { yLabel: "Moving hours per week", fmt: (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${num(v, 1)} h`), height: 170 })) : null;
+    }), { yLabel: "Riding hours per week", fmt: (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${num(v, 1)} h`), height: 170 })) : null;
   if (!t.rides) {
     view.replaceChildren(...[el("div", { class: "card empty", text: `No rides of ${min} or more in these dates.` }), weeks].filter(Boolean));
     return;
   }
-  document.getElementById("sub").textContent = `${t.rides} ${t.rides === 1 ? "ride" : "rides"}. Each dot is a ride, the line is the trend.`;
+  document.getElementById("sub").textContent = `${t.rides} ${t.rides === 1 ? "ride" : "rides"}. Each dot is a ride. The line is the trend.`;
   const by = Object.fromEntries(t.series.map((s) => [s.key, s]));
   const card = (s) => s && trendCard(s, trendChart(s, t));
   const bestBox = el("div", { class: "trendslot" });
@@ -1697,9 +1697,9 @@ async function renderTrends() {
   view.replaceChildren(
     el("section", { class: "card trendsum" }, el("h3", { text: asked === "90" ? "Last 90 days" : TREND_RANGES.find(([k]) => k === asked)[1] }),
       t.summary.length ? el("dl", {}, t.summary.map((x) => el("div", {}, el("dt", { text: x.name }), el("dd", { text: x.text }))))
-        : el("p", { class: "note", text: `Changes are shown from ${t.need} rides` })),
+        : el("p", { class: "note", text: `Needs ${t.need} rides to show changes` })),
     ...rows.map((r) => el("div", { class: `trendrow n${r.length}` }, r)),
-    el("p", { class: "note", text: `Rides under ${min} only count in the moving time.` }));
+    el("p", { class: "note", text: `Rides under ${min} only count toward riding time.` }));
 }
 
 function trendCard(s, chart, tools) {
@@ -1711,7 +1711,7 @@ function trendCard(s, chart, tools) {
 
 // A ride's value in words, where the number alone does not say what it is.
 function trendReading(key, v) {
-  if (key === "share") return `Rider ${v}%, motor ${100 - v}%`;
+  if (key === "share") return `${v}% pedaling, ${100 - v}% motor`;
   if (key === "battery") return v ? `${Math.abs(v)}% ${v > 0 ? "more" : "less"} than usual` : "As usual";
   return null;
 }
