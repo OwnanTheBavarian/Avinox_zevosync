@@ -14,8 +14,11 @@ import java.util.Locale
  * Plain Kotlin with no Android dependencies, so it runs in JVM unit tests.
  */
 object RideParser {
-    /** Must equal `PARSER_VERSION` in proto.py; bumped together. */
-    const val PARSER_VERSION = 2
+    /**
+     * Raised when a ride's summary changes for the same file, so stored rides are summarized
+     * again (LocalStore.rebuildIfParserChanged). 3: rider energy without the ride before.
+     */
+    const val PARSER_VERSION = 3
 
     const val HEADER_SIZE = 251
 

@@ -92,6 +92,16 @@ class RideStatsTest {
         assertEquals(listOf(1L, 2L, 4L), RideStats.stored(r).map { it.timestamp })
     }
 
+    private fun energy(vararg kj: Double) =
+        RideStats.summarize(Ride(7, 0, 9, 0.0, 0.0, "SER", kj.map { Sample(timestamp = 1, riderEnergyKj = it) })).riderEnergyKj
+
+    @Test fun rider_energy_leaves_out_what_the_ride_before_used() {
+        assertEquals(359.742, energy(123.53, 123.53, 200.0, 483.272)!!, 1e-9)
+        assertEquals(50.0, energy(0.0, 10.0, 50.0)!!, 1e-9)
+        assertNull(energy(123.53, 123.53)) // no pedalling in this ride
+        assertNull(energy())
+    }
+
     @Test fun stored_sorts_by_time_and_keeps_file_order_for_ties() {
         val a = s(5, 1.0); val b = s(3, 2.0); val c = s(5, 3.0)
         val r = Ride(1, 0, 10, 0.0, 0.0, "S", listOf(a, b, c))

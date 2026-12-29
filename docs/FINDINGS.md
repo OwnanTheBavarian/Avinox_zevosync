@@ -233,7 +233,7 @@ means no value, not 0.
 | 41 | temperature, °C; −99900 means none | 100 |
 | 42 | pressure | 100 |
 | 51 | heart rate | |
-| 52 | rider energy, kJ | 1000 |
+| 52 | rider energy, kJ; a counter that can carry on from the ride before, so take the first value off | 1000 |
 | 71 | battery % | |
 | 72 | time (Unix time) | |
 | 73 | odometer, km | 1000 |
