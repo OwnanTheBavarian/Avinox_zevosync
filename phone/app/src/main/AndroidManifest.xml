@@ -62,7 +62,7 @@
             android:foregroundServiceType="connectedDevice"
             tools:node="merge" />
 
-        <!-- Hands the cleaned log or a debug report to the app the user picks in the share sheet. -->
+        <!-- Hands the cleaned log, a debug report or a ride file to the app the user picks in the share sheet. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

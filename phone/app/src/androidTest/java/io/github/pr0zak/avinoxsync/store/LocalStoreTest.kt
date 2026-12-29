@@ -71,6 +71,16 @@ class LocalStoreTest {
         return bos.toByteArray()
     }
 
+    @Test fun a_shared_ride_is_the_file_the_bike_wrote() = runTest {
+        val bytes = ride(510)
+        store.ingest(bytes, "bike:510")
+        val id = db.rides().ride("TESTSERIAL0001", 510)!!.id
+        val (name, data) = LocalApi(context, store).raw(id)!!
+        assertEquals("zevosync-2025-10-09-510.proto", name) // no serial in the name
+        org.junit.Assert.assertArrayEquals(bytes, data)
+        assertNull(LocalApi(context, store).raw(id + 1))
+    }
+
     @Test fun export_then_import_into_an_empty_phone() = runTest {
         store.ingest(ride(801), "a.proto"); store.ingest(ride(802), "b.proto")
         val bos = java.io.ByteArrayOutputStream()

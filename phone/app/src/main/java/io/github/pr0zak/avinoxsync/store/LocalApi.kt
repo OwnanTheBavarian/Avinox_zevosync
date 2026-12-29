@@ -36,6 +36,13 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
         "zevosync-${RideStats.iso(row.start).take(10)}-${row.rideId}.fit" to bytes
     }
 
+    /** One ride's file as the bike recorded it: (file name, bytes); null when missing. The name leaves the serial out. */
+    suspend fun raw(id: Long): Pair<String, ByteArray>? = withContext(Dispatchers.IO) {
+        val row = dao.ride(id) ?: return@withContext null
+        val bytes = runCatching { store.rawFile(row.rawSha256).readBytes() }.getOrNull() ?: return@withContext null
+        "zevosync-${RideStats.iso(row.start).take(10)}-${row.rideId}.proto" to bytes
+    }
+
     /** One ride with its track, series and battery drain, as `/api/rides/{id}`; null when missing or unreadable. */
     suspend fun ride(id: Long): JSONObject? = withContext(Dispatchers.IO) {
         val row = dao.ride(id) ?: return@withContext null

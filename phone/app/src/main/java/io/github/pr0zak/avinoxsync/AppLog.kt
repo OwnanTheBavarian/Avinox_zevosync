@@ -194,13 +194,19 @@ object AppLog {
     }
 
     /** Opens the phone's share sheet with [text] as a file; false when it could not be opened. */
-    fun share(context: Context, title: String, name: String, text: String): Boolean = try {
+    fun share(context: Context, title: String, name: String, text: String): Boolean =
+        shareFile(context, title, "$name.txt", "text/plain", text.toByteArray())
+
+    /** Opens the phone's share sheet with a file; false when it could not be opened. */
+    fun shareFile(context: Context, title: String, name: String, type: String, data: ByteArray): Boolean = try {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        val f = File(dir, "$name.txt")
-        f.writeText(text)
+        // A ride file shared earlier holds a route: it does not stay in the cache.
+        dir.listFiles { old -> old.extension == "proto" }?.forEach { it.delete() }
+        val f = File(dir, name)
+        f.writeBytes(data)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
         val send = Intent(Intent.ACTION_SEND)
-            .setType("text/plain")
+            .setType(type)
             .putExtra(Intent.EXTRA_STREAM, uri)
             .putExtra(Intent.EXTRA_SUBJECT, name)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

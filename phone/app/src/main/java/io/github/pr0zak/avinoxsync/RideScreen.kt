@@ -1,5 +1,6 @@
 package io.github.pr0zak.avinoxsync
 
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -220,6 +221,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var fit by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     var fitNote by remember { mutableStateOf<String?>(null) }
+    var askShare by remember { mutableStateOf(false) }
     val saveFit = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ant.fit")) { uri ->
         val f = fit
         if (uri == null || f == null) return@rememberLauncherForActivityResult
@@ -391,14 +393,36 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                 if (d.n < 2 || MapMode.ELEVATION !in d.modes) AssistRibbon(r, d)
                 GearTimes(gearSecs, gearColor)
                 DrainStretches(d, drainColor) { sel = it }
-                OutlinedButton(shape = AvxButtonShape, onClick = {
-                    fitNote = null
-                    scope.launch {
-                        val f = LocalApi(context).fit(id.toLong())
-                        if (f == null) fitNote = "The ride file could not be read."
-                        else { fit = f; saveFit.launch(f.first) }
-                    }
-                }) { Text("Save as FIT file") }
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(shape = AvxButtonShape, onClick = {
+                        fitNote = null
+                        scope.launch {
+                            val f = LocalApi(context).fit(id.toLong())
+                            if (f == null) fitNote = "The ride file could not be read."
+                            else { fit = f; saveFit.launch(f.first) }
+                        }
+                    }) { Text("Save as FIT file") }
+                    OutlinedButton(shape = AvxButtonShape, onClick = { fitNote = null; askShare = true }) { Text("Share ride file") }
+                }
+                if (askShare) AlertDialog(
+                    onDismissRequest = { askShare = false },
+                    title = { Text("Share ride file?") },
+                    text = { Text("The file is the ride as the bike recorded it (.proto). It includes the exact route with times, your heart rate if it was recorded, and the bike's serial number.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            askShare = false
+                            scope.launch {
+                                val f = LocalApi(context).raw(id.toLong())
+                                if (f == null) fitNote = "The ride file could not be read."
+                                else if (!withContext(Dispatchers.IO) { AppLog.shareFile(context, "Share ride file", f.first, "application/octet-stream", f.second) }) {
+                                    fitNote = "Could not open the share menu."
+                                }
+                            }
+                        }) { Text("Share") }
+                    },
+                    dismissButton = { TextButton(onClick = { askShare = false }) { Text("Cancel") } },
+                )
                 fitNote?.let { Text(it, fontSize = 12.sp, color = c.ink2) }
                 if (hasMap) Text(
                     "Tap the route or drag across the profile or a chart to see that moment everywhere. Two fingers move the map. Map © OpenStreetMap contributors.",
