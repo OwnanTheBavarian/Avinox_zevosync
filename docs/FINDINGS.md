@@ -242,6 +242,29 @@ means no value, not 0.
 Read latitude and longitude as 64-bit integers first. A JavaScript Number loses
 digits.
 
+### Merged rides
+
+Merging rides in Avinox Ride writes one more ride file to its folder on the
+phone. The original files stay. The merged file holds the samples of all its
+rides in order, with their original times and no samples for the pause between
+them. It differs from the originals in these places:
+
+| Where | Merged file |
+|-------|-------------|
+| file name | the ride number is negative: minus the time of the merge, in Unix milliseconds |
+| header, ride number | the lowest 32 bits of that negative number |
+| header, start and end | start of the first ride, end of the last |
+| field 5 | always 8; not in the originals |
+| field 23, distance | keeps counting from the ride before |
+| field 52, rider energy | each ride's values are added to the last value of the ride before, including energy the counter carried over, so take each ride's first value off separately |
+| field 75, event | 3 on the last sample of each ride but the last one, where the original has 2 |
+
+The numbers of the original rides are not in the file. Their samples have the
+same times, so they can be found by time.
+
+The bike does not have the merged ride, so it cannot be downloaded over
+Bluetooth.
+
 ## 5. Controls
 
 ZevoSync powers the bike on or off and sets the max charge only when the rider
@@ -278,7 +301,7 @@ answer after waking, and to go silent after power off.
 
 | Route | Result |
 |-------|--------|
-| Avinox Ride's files on the phone | same ride files, but Android blocks other apps from the folder |
+| Avinox Ride's files on the phone | same ride files, plus rides merged in the app, but Android blocks other apps from the folder |
 | Avinox cloud | requests need a key from inside the app; not used |
 | Avinox Ride's logs | encrypted |
 | Export from Avinox Ride | none; it syncs to Strava and Komoot |
