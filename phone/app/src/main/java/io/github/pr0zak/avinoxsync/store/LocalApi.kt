@@ -131,6 +131,18 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
         )) as JSONObject
     }
 
+    /** All rides of the bike with the newest ride, added up; null without rides. */
+    suspend fun totals(): JSONObject? = withContext(Dispatchers.IO) {
+        val shown = merges.shown()
+        val serial = shown.firstOrNull()?.row?.serial ?: return@withContext null
+        val rows = shown.map { it.row }.filter { it.serial == serial }
+        JSONObject()
+            .put("rides", rows.size)
+            .put("distance_km", Py.round(rows.sumOf { it.distanceKm }, 2))
+            .put("climb_m", Py.round(rows.sumOf { it.ascentM }, 1))
+            .put("moving_time_s", rows.sumOf { it.movingTimeS.toLong() })
+    }
+
     private fun summary(s: ShownRide): LinkedHashMap<String, Any?> {
         val out = summary(s.row)
         if (!s.merged) return out

@@ -61,12 +61,18 @@ object HomeAssistant {
     /** What the bike last reported over Bluetooth, kept until the next sync sends it. */
     data class Reading(val at: Long, val charging: Boolean, val chargeLimit: Int?, val odometerM: Long?,
         val health: Int? = null, val cycles: Int? = null,
+        /** Charging power, W, and seconds left; null when not charging. */
+        val chargeW: Int? = null, val chargeLeftS: Int? = null,
+        /** The bike's range now in km, by mode ("eco"). It belongs to the battery level at [at]. */
+        val ranges: Map<String, Int> = emptyMap(),
     ) {
         fun json(): String = JSONObject().put("at", at).put("charging", charging)
             .putOpt("limit", chargeLimit).putOpt("odometer_m", odometerM)
-            .putOpt("health", health).putOpt("cycles", cycles).toString()
+            .putOpt("health", health).putOpt("cycles", cycles)
+            .putOpt("charge_w", chargeW).putOpt("charge_left_s", chargeLeftS)
+            .put("ranges", JSONObject(ranges)).toString()
 
-        /** This reading, with the values of [old] that it does not have, except charging. */
+        /** This reading, with the values of [old] that it does not have, except charging and range. */
         fun over(old: Reading?) = copy(
             chargeLimit = chargeLimit ?: old?.chargeLimit, odometerM = odometerM ?: old?.odometerM,
             health = health ?: old?.health, cycles = cycles ?: old?.cycles,
@@ -81,8 +87,19 @@ object HomeAssistant {
                     if (o.has("odometer_m")) o.getLong("odometer_m") else null,
                     if (o.has("health")) o.getInt("health") else null,
                     if (o.has("cycles")) o.getInt("cycles") else null,
+                    if (o.has("charge_w")) o.getInt("charge_w") else null,
+                    if (o.has("charge_left_s")) o.getInt("charge_left_s") else null,
+                    o.optJSONObject("ranges")?.let { r -> r.keys().asSequence().associateWith { r.getInt(it) } }.orEmpty(),
                 )
             }.getOrNull()
+
+            fun of(live: BikeBle.Live) = Reading(
+                live.at, live.charging, live.chargeLimit, live.odometerM, live.batteryHealth, live.chargeCycles,
+                chargeW = live.chargeW.takeIf { live.charging },
+                // The bike says 60 also when it charges at its limit, so 60 is not a time.
+                chargeLeftS = live.chargeLeftS.takeIf { live.charging && it > 60 },
+                ranges = live.ranges.associate { it.mode.lowercase() to it.nowKm },
+            )
         }
     }
 
@@ -137,7 +154,10 @@ object HomeAssistant {
      * The values as the Avinox plugin takes them (docs/FORMAT.md in its repo), always
      * metric. What is not known is left out, so another source's value stays.
      */
-    internal fun message(latest: JSONObject?, reading: Reading?, liveBattery: Int, liveAt: Long): JSONObject {
+    internal fun message(
+        latest: JSONObject?, reading: Reading?, liveBattery: Int, liveAt: Long, totals: JSONObject? = null,
+        now: Long = System.currentTimeMillis(),
+    ): JSONObject {
         fun iso(ms: Long) = java.time.Instant.ofEpochSecond(ms / 1000).toString()
         fun time(o: JSONObject?, k: String): String? = o?.optString(k)?.takeIf { it.isNotEmpty() && !o.isNull(k) }
         fun ms(t: String?) = t?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
@@ -150,8 +170,12 @@ object HomeAssistant {
         val at = maxOf(batteryAt, reading?.at ?: 0L)
         if (at > 0) out.put("status", JSONObject().put("at", iso(at)).apply {
             putOpt("battery_pct", battery)
-            // Null, not left out: an earlier "charging" must not stay with a newer time.
-            put("charging", reading?.takeIf { at - it.at <= SAME_TIME_MS }?.charging ?: JSONObject.NULL)
+            // Null, not left out: an earlier value of these must not stay with a newer time.
+            val same = reading?.takeIf { at - it.at <= SAME_TIME_MS }
+            put("charging", same?.charging ?: JSONObject.NULL)
+            put("charging_power_w", same?.chargeW ?: JSONObject.NULL)
+            put("charging_done_at", same?.chargeLeftS?.let { iso(same.at + it * 1000L) } ?: JSONObject.NULL)
+            for (mode in RANGE_MODES) put("range_${mode}_km", same?.ranges?.get(mode) ?: JSONObject.NULL)
             putOpt("charge_limit_pct", reading?.chargeLimit)
             putOpt("battery_health_pct", reading?.health)
             putOpt("charge_cycles", reading?.cycles)
@@ -168,10 +192,27 @@ object HomeAssistant {
                 putOpt("avg_heart_rate", num(ride, "avg_heart_rate"))
                 putOpt("avg_pedaling_power_w", num(ride, "avg_rider_power_w"))
                 putOpt("avg_motor_power_w", num(ride, "avg_motor_power_w"))
+                putOpt("avg_speed_kmh", num(ride, "avg_speed_kmh"))
+                putOpt("max_speed_kmh", num(ride, "max_speed_kmh"))
+                putOpt("avg_cadence", num(ride, "avg_cadence"))
+                putOpt("max_heart_rate", num(ride, "max_heart_rate"))
+                putOpt("max_pedaling_power_w", num(ride, "max_rider_power_w"))
+                putOpt("max_motor_power_w", num(ride, "max_motor_power_w"))
+                putOpt("pedaling_energy_kj", num(ride, "rider_energy_kj"))
+                // A mode that is not in the list was not used. Without a list nothing is known.
+                ride?.optJSONObject("assist_seconds")?.takeIf { it.length() > 0 }?.let { s ->
+                    ASSIST_MODES.forEachIndexed { n, mode -> put("time_${mode}_s", s.optInt("$n", 0)) }
+                }
             })
         }
+        totals?.let { out.put("totals", JSONObject(it.toString()).put("at", iso(now))) }
         return out
     }
+
+    private val RANGE_MODES = listOf("eco", "trail", "turbo", "auto")
+
+    /** The modes in the order of the bike's numbers for them. */
+    private val ASSIST_MODES = listOf("off", "eco", "trail", "turbo", "auto", "boost")
 
     /** Only a merged ride has its battery use in the summary, as it may have been charged in the pause. */
     private fun batteryUsed(ride: JSONObject?): Long? {
@@ -247,7 +288,7 @@ object HomeAssistant {
     /** Keeps what the bike reports for the next [run]. */
     fun onLive(context: Context, live: BikeBle.Live) {
         val prefs = Prefs(context)
-        prefs.haReading = Reading(live.at, live.charging, live.chargeLimit, live.odometerM, live.batteryHealth, live.chargeCycles).over(Reading.of(prefs.haReading)).json()
+        prefs.haReading = Reading.of(live).over(Reading.of(prefs.haReading)).json()
     }
 
     /** Sends the bike's and the last ride's values. Null when that worked, else what happened. */
@@ -260,7 +301,7 @@ object HomeAssistant {
             val latest = LocalApi(context).latest(prefs)
             val reading = Reading.of(prefs.haReading)
             if (prefs.haPlugin) {
-                val body = message(latest, reading, prefs.lastLiveBattery, prefs.lastLiveAt)
+                val body = message(latest, reading, prefs.lastLiveBattery, prefs.lastLiveAt, LocalApi(context).totals())
                 return@withLock request { pluginError(http(url, null, body)) }.also { noteResult(prefs, it) }
             }
             val list = sensors(

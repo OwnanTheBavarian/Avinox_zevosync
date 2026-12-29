@@ -95,7 +95,7 @@ The dashboard address and passcode shown are examples.
   the zip of Avinox Ride Explorer. One ride can be saved as a FIT file or shared
   as the bike's own file.
 - **Integrations:** each ride can go to a health server (a self-hosted health
-  tracker) after a sync. Home Assistant can show the bike's battery, charging,
+  tracker) after a sync. Home Assistant can show the bike's battery, range, charging,
   odometer and the last ride as sensors. Health Connect, Strava, Intervals.icu and a webhook are planned.
 - **Diagnostics:** the app log, and a Debug data page (off by default) with the
   values in the bike's Bluetooth messages. Both can be saved as a file, copied as

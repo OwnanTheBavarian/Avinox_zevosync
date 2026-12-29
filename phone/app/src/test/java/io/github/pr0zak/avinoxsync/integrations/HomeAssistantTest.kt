@@ -101,6 +101,43 @@ class HomeAssistantTest {
         assertEquals(80, s.getInt("charge_limit_pct"))
     }
 
+    @Test fun message_has_range_charging_and_totals() {
+        val at = java.time.Instant.parse("2026-11-26T09:20:00Z").toEpochMilli()
+        val live = io.github.pr0zak.avinoxsync.BikeBle.Live(66, true, "Eco", 20f, 20f, null, null, at = at, chargeLeftS = 5_400,
+            chargeW = 180, ranges = listOf(io.github.pr0zak.avinoxsync.BikeBle.Range("Eco", 80, 120)))
+        val totals = JSONObject("""{"rides": 95, "distance_km": 1500.5}""")
+        val reading = Reading.of(Reading.of(live).json())!!
+        val m = HomeAssistant.message(latest, reading, -1, 0, totals, at)
+        val s = m.getJSONObject("status")
+        assertEquals(180, s.getInt("charging_power_w"))
+        assertEquals("2026-11-26T10:50:00Z", s.getString("charging_done_at"))
+        assertEquals(80, s.getInt("range_eco_km"))
+        assertTrue("the bike did not send it", s.isNull("range_trail_km"))
+        assertEquals(95, m.getJSONObject("totals").getInt("rides"))
+        assertEquals("2026-11-26T09:20:00Z", m.getJSONObject("totals").getString("at"))
+        // At its limit the bike keeps saying 60 seconds.
+        assertNull(Reading.of(live.copy(chargeLeftS = 60)).chargeLeftS)
+        assertNull(Reading.of(live.copy(charging = false)).chargeW)
+    }
+
+    @Test fun range_goes_when_a_ride_ended_after_it_was_read() {
+        val before = Reading(java.time.Instant.parse("2026-11-26T07:00:00Z").toEpochMilli(), false, 80, null, ranges = mapOf("eco" to 90))
+        val s = HomeAssistant.message(latest, before, -1, 0).getJSONObject("status")
+        assertTrue(s.has("range_eco_km") && s.isNull("range_eco_km"))
+        val after = Reading(before.at + 1, false, null, null).over(before)
+        assertTrue("not carried over", after.ranges.isEmpty())
+    }
+
+    @Test fun message_has_the_time_in_each_mode() {
+        val ride = JSONObject(latest.toString()).apply {
+            getJSONObject("last_ride").put("assist_seconds", JSONObject("""{"1": 600, "4": 30}""")).put("max_speed_kmh", 41.2)
+        }
+        val r = HomeAssistant.message(ride, null, -1, 0).getJSONObject("last_ride")
+        assertEquals(listOf(0, 600, 0, 0, 30, 0), listOf("off", "eco", "trail", "turbo", "auto", "boost").map { r.getInt("time_${it}_s") })
+        assertEquals(41.2, r.getDouble("max_speed_kmh"), 0.0)
+        assertFalse(HomeAssistant.message(latest, null, -1, 0).getJSONObject("last_ride").has("time_eco_s"))
+    }
+
     @Test fun message_without_rides_or_readings_is_empty() {
         assertEquals(setOf("format"), HomeAssistant.message(null, null, -1, 0).keySet())
         assertEquals(42, HomeAssistant.message(null, null, 42, 1_700_000_000_000).getJSONObject("status").getInt("battery_pct"))
