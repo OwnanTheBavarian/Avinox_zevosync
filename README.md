@@ -92,8 +92,8 @@ The dashboard address and passcode shown are examples.
   break, can be shown as one ride and split again. The originals are kept.
 - **Backup:** a daily copy of all rides in a chosen folder, plus Export and
   Import of all rides as one zip (with a GPX track per ride). Import also reads
-  the zip of [Avinox Ride Explorer](#works-with). One ride can be saved as a FIT file or shared
-  as the bike's own file.
+  the zip of [Avinox Ride Explorer](#works-with). One ride can be saved as a FIT file, and saved
+  or shared as the bike's own file.
 - **Integrations:** each ride can go to a health server (a self-hosted health
   tracker) after a sync. [Home Assistant](#works-with) can show the bike's battery, range, charging,
   odometer and the last ride as sensors. Health Connect, Strava, Intervals.icu and a webhook are planned.
@@ -116,8 +116,8 @@ Nano, Google's ML Kit sends Google usage data, not the questions
   fewer sensors.
 - **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/):**
   an independent website that shows Avinox ride files in the browser. ZevoSync
-  imports its zip, and Share ride file on the ride page sends another app the
-  `.proto` file it reads. The file holds the exact route and the bike's serial number.
+  imports its zip, and Save ride file on the ride page saves the `.proto` file it
+  reads. The file holds the exact route and the bike's serial number.
 
 ## Install
 

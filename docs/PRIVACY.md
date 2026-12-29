@@ -39,7 +39,7 @@ the update check:
 | Ride maps | Map tile requests, which show which area you are viewing | OpenStreetMap's tile servers ([their privacy policy](https://osmfoundation.org/wiki/Privacy_Policy)) |
 | Daily backup | A zip of your rides and settings, without keys | The folder you choose, for example in Google Drive |
 | Rides file export | The same zip | Wherever you save or share it |
-| Share ride file | One ride as the bike recorded it: the exact route with times, heart rate if recorded, and the bike's serial number | The app or person you share it with |
+| Save or share ride file | One ride as the bike recorded it: the exact route with times, heart rate if recorded, and the bike's serial number | Wherever you save it, or the app or person you share it with |
 | Web dashboard | Your rides, to a browser on the same Wi-Fi, after it enters the passcode | Devices on your local network |
 | Ask AI with Claude | Your suspension setup and the riding conditions you describe | Anthropic, using your own API key ([their privacy policy](https://www.anthropic.com/legal/privacy)) |
 | Health server | Every ride: its numbers, the route, heart rate and the values during the ride, and the bike's serial number | A server address you enter |

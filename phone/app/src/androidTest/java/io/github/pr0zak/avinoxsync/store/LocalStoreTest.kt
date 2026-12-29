@@ -115,6 +115,10 @@ class LocalStoreTest {
         assertEquals(1_200, series.getJSONArray("t").length())
         assertEquals(1_200, series.getJSONArray("battery_drain_pct_per_km").length())
         assertEquals(2, api.raw(first)!!.size)
+        // Saved as one zip, which an empty phone can import.
+        val (name, zipped) = LocalApi.oneFile(api.raw(first)!!)
+        assertTrue(name.endsWith("-merged.zip"))
+        otherStore().let { (s, d) -> assertEquals(2, Archive.import(context, java.io.ByteArrayInputStream(zipped), s).stored); d.close() }
         assertTrue(api.fit(first) != null)
         assertEquals(setOf(601L, 602L, 603L), store.rideIds()) // a sync still knows every ride
 

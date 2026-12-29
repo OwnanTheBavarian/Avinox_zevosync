@@ -224,10 +224,11 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var fit by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     var fitNote by remember { mutableStateOf<String?>(null) }
-    var askShare by remember(id) { mutableStateOf(false) }
-    val saveFit = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ant.fit")) { uri ->
+    // What the ride file is wanted for, while its contents are shown: "Share" or "Save".
+    var askFile by remember(id) { mutableStateOf<String?>(null) }
+    fun saved(uri: android.net.Uri?) {
         val f = fit
-        if (uri == null || f == null) return@rememberLauncherForActivityResult
+        if (uri == null || f == null) return
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(f.second) } != null }.getOrDefault(false)
@@ -235,6 +236,9 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
             fitNote = if (ok) "Saved ${f.first}." else "Could not write the file."
         }
     }
+    val saveFit = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ant.fit")) { saved(it) }
+    val saveRaw = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { saved(it) }
+    val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { saved(it) }
     LaunchedEffect(id, attempt) {
         failed = false
         ride = Syncer.fetchRide(context, id)
@@ -427,27 +431,32 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                             else { fit = f; saveFit.launch(f.first) }
                         }
                     }) { Text("Save as FIT file") }
-                    OutlinedButton(shape = AvxButtonShape, onClick = { fitNote = null; askShare = true }) { Text(if (mergedNumbers(r).size > 1) "Share ride files" else "Share ride file") }
+                    OutlinedButton(shape = AvxButtonShape, onClick = { fitNote = null; askFile = "Save" }) { Text(if (mergedNumbers(r).size > 1) "Save ride files" else "Save ride file") }
+                    OutlinedButton(shape = AvxButtonShape, onClick = { fitNote = null; askFile = "Share" }) { Text(if (mergedNumbers(r).size > 1) "Share ride files" else "Share ride file") }
                     MergeButtons(id, r) { sel = null; attempt++ }
                 }
-                if (askShare) AlertDialog(
-                    onDismissRequest = { askShare = false },
-                    title = { Text(if (mergedNumbers(r).size > 1) "Share ride files?" else "Share ride file?") },
-                    text = { Text((if (mergedNumbers(r).size > 1) "Each file is one part of the ride" else "The file is the ride") + " as the bike recorded it (.proto). It includes the exact route with times, your heart rate if it was recorded, and the bike's serial number.") },
+                askFile?.let { what -> AlertDialog(
+                    onDismissRequest = { askFile = null },
+                    title = { Text(if (mergedNumbers(r).size > 1) "$what ride files?" else "$what ride file?") },
+                    text = { Text((if (mergedNumbers(r).size > 1) (if (what == "Save") "They are saved as one zip. " else "") + "Each file is one part of the ride" else "The file is the ride") + " as the bike recorded it (.proto). It includes the exact route with times, your heart rate if it was recorded, and the bike's serial number.") },
                     confirmButton = {
                         TextButton(onClick = {
-                            askShare = false
+                            askFile = null
                             scope.launch {
                                 val f = LocalApi(context).raw(id.toLong())
                                 if (f == null) fitNote = "The ride file could not be read."
-                                else if (!withContext(Dispatchers.IO) { AppLog.shareFiles(context, "Share ride file", "application/octet-stream", f) }) {
+                                else if (what == "Save") {
+                                    val one = LocalApi.oneFile(f)
+                                    fit = one
+                                    (if (f.size > 1) saveZip else saveRaw).launch(one.first)
+                                } else if (!withContext(Dispatchers.IO) { AppLog.shareFiles(context, "Share ride file", "application/octet-stream", f) }) {
                                     fitNote = "Could not open the share menu."
                                 }
                             }
-                        }) { Text("Share") }
+                        }) { Text(what) }
                     },
-                    dismissButton = { TextButton(onClick = { askShare = false }) { Text("Cancel") } },
-                )
+                    dismissButton = { TextButton(onClick = { askFile = null }) { Text("Cancel") } },
+                ) }
                 fitNote?.let { Text(it, fontSize = 12.sp, color = c.ink2) }
                 if (hasMap) Text(
                     "Tap the route or drag across the profile or a chart to see that moment everywhere. Two fingers move the map. Map © OpenStreetMap contributors.",

@@ -186,6 +186,20 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
     )
 
     companion object {
+        /** The files of [raw] as one: a single file as it is, several as a zip that Import reads. */
+        internal fun oneFile(files: List<Pair<String, ByteArray>>): Pair<String, ByteArray> {
+            files.singleOrNull()?.let { return it }
+            val out = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                for ((name, bytes) in files) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(name))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            return "${files[0].first.removeSuffix(".proto")}-merged.zip" to out.toByteArray()
+        }
+
         private const val MAX_RIDE_LIST = 10_000
 
         /** Maps and lists to org.json, keeping nulls (as JSON null) and turning non-finite numbers into null. */
