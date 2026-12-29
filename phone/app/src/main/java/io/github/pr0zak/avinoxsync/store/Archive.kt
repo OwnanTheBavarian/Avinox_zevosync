@@ -64,7 +64,10 @@ object Archive {
         /** Rides merged in Avinox Ride, left out because the rides they were made from are on the phone. */
         val merged: Int = 0,
     ) {
-        val message: String get() = error?.let { if (stored > 0) "$it $stored new ${if (stored == 1) "ride was" else "rides were"} imported before that." else it } ?: buildString {
+        val message: String get() = error?.let {
+            val n = stored + updated
+            if (n > 0) "$it $n ${if (n == 1) "ride was" else "rides were"} imported before that." else it
+        } ?: buildString {
             append(if (stored == 1) "1 new ride" else "$stored new rides")
             if (updated > 0) append(", $updated updated")
             if (same > 0) append(", $same already on the phone")
@@ -212,6 +215,7 @@ object Archive {
         } catch (e: java.util.zip.ZipException) {
             // Android 14+ refuses entry names with ".." or a leading "/" here (zip path traversal).
             val why = if (e.message?.contains("path", ignoreCase = true) == true) "The file has an entry with an unsafe name; nothing more was read."
+                else if (stored + updated + same > 0) "The zip file is damaged."
                 else "Not a readable zip file."
             return@withContext ImportResult(stored, updated, same, skipped, null, why)
         } catch (e: java.io.EOFException) {

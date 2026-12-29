@@ -222,23 +222,23 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
     var insights by remember(id) { mutableStateOf<List<JSONObject>?>(null) }
     var insight by remember(id) { mutableStateOf<InsightPick?>(null) }
     val scope = rememberCoroutineScope()
-    var fit by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     var fitNote by remember { mutableStateOf<String?>(null) }
     // What the ride file is wanted for, while its contents are shown: "Share" or "Save".
     var askFile by remember(id) { mutableStateOf<String?>(null) }
-    fun saved(uri: android.net.Uri?) {
-        val f = fit
-        if (uri == null || f == null) return
+    // Read when the place is chosen and not before: turning the phone while choosing starts this page anew.
+    fun save(uri: android.net.Uri?, read: suspend LocalApi.() -> Pair<String, ByteArray>?) {
+        if (uri == null) return
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(f.second) } != null }.getOrDefault(false)
+            fitNote = withContext(Dispatchers.IO) {
+                val f = LocalApi(context).read()
+                val ok = f != null && runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(f.second) } != null }.getOrDefault(false)
+                when { f == null -> "The ride file could not be read."; ok -> "Saved ${f.first}."; else -> "Could not write the file." }
             }
-            fitNote = if (ok) "Saved ${f.first}." else "Could not write the file."
         }
     }
-    val saveFit = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ant.fit")) { saved(it) }
-    val saveRaw = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { saved(it) }
-    val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { saved(it) }
+    val saveFit = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ant.fit")) { uri -> save(uri) { fit(id.toLong()) } }
+    val saveRaw = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> save(uri) { raw(id.toLong())?.let(LocalApi::oneFile) } }
+    val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> save(uri) { raw(id.toLong())?.let(LocalApi::oneFile) } }
     LaunchedEffect(id, attempt) {
         failed = false
         ride = Syncer.fetchRide(context, id)
@@ -428,7 +428,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                         scope.launch {
                             val f = LocalApi(context).fit(id.toLong())
                             if (f == null) fitNote = "The ride file could not be read."
-                            else { fit = f; saveFit.launch(f.first) }
+                            else saveFit.launch(f.first)
                         }
                     }) { Text("Save as FIT file") }
                     OutlinedButton(shape = AvxButtonShape, onClick = { fitNote = null; askFile = "Save" }) { Text(if (mergedNumbers(r).size > 1) "Save ride files" else "Save ride file") }
@@ -446,9 +446,7 @@ fun RideScreen(id: Int, onBack: () -> Unit) {
                                 val f = LocalApi(context).raw(id.toLong())
                                 if (f == null) fitNote = "The ride file could not be read."
                                 else if (what == "Save") {
-                                    val one = LocalApi.oneFile(f)
-                                    fit = one
-                                    (if (f.size > 1) saveZip else saveRaw).launch(one.first)
+                                    (if (f.size > 1) saveZip else saveRaw).launch(LocalApi.oneFileName(f))
                                 } else if (!withContext(Dispatchers.IO) { AppLog.shareFiles(context, "Share ride file", "application/octet-stream", f) }) {
                                     fitNote = "Could not open the share menu."
                                 }
@@ -1027,14 +1025,14 @@ private fun Chart(
                 buildList {
                     val v2 = second?.getOrNull(s)
                     add(values.getOrNull(s)?.let { "${fmt(it)} $unit".trim() } ?: "—")
-                    if (v2 != null) add("rider ${fmt(v2)}")
+                    if (v2 != null) add("rider ${fmt(v2)}" + if (values.getOrNull(s) == null) " $unit" else "")
                     extra(s)?.let { add(it) }
                     add(hmm(elapsed(s)))
-                    d.dist.getOrNull(s)?.let { add("%.1f %s".format(it, Units.distUnit)) }
                 }.joinToString(" · ")
             }
             Text(picked ?: summary ?: "avg ${fmt(known.average().toFloat())} · max ${fmt(known.max())} $unit",
-                style = AvxType.mono, color = if (picked != null) c.ink else c.ink2, maxLines = 1)
+                style = AvxType.mono, color = if (picked != null) c.ink else c.ink2, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
         Spacer(Modifier.height(8.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().height(150.dp)) {

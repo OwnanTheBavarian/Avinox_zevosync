@@ -22,21 +22,22 @@ object HomeAssistantFinder {
         // Android resolves one service at a time.
         fun next() {
             synchronized(waiting) {
-                if (resolving || closed) return
-                val s = waiting.removeFirstOrNull() ?: return
-                resolving = true
-                @Suppress("DEPRECATION") // its replacement needs Android 14
-                val asked = runCatching { nsd.resolveService(s, object : NsdManager.ResolveListener {
-                    override fun onServiceResolved(i: NsdServiceInfo) {
-                        val txt = i.attributes.mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
-                        @Suppress("DEPRECATION")
-                        found(txt, i.host?.hostAddress, i.port, i.serviceName)?.let { trySend(it) }
-                        done()
-                    }
-                    override fun onResolveFailed(i: NsdServiceInfo, e: Int) = done()
-                    private fun done() { synchronized(waiting) { resolving = false }; next() }
-                }) }
-                if (asked.isFailure) resolving = false
+                while (!resolving && !closed) {
+                    val s = waiting.removeFirstOrNull() ?: return
+                    resolving = true
+                    @Suppress("DEPRECATION") // its replacement needs Android 14
+                    val asked = runCatching { nsd.resolveService(s, object : NsdManager.ResolveListener {
+                        override fun onServiceResolved(i: NsdServiceInfo) {
+                            val txt = i.attributes.mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
+                            @Suppress("DEPRECATION")
+                            found(txt, i.host?.hostAddress, i.port, i.serviceName)?.let { trySend(it) }
+                            done()
+                        }
+                        override fun onResolveFailed(i: NsdServiceInfo, e: Int) = done()
+                        private fun done() { synchronized(waiting) { resolving = false }; next() }
+                    }) }
+                    if (asked.isFailure) resolving = false // on to the next one
+                }
             }
         }
         val listener = object : NsdManager.DiscoveryListener {

@@ -752,7 +752,9 @@ object BikeBle {
                     say("ride $ride: ${e.message}")
                     // Not a failure of the ride, nor of those after it: too many failures and a
                     // ride is never asked for again.
-                    if (e is ConnectionLost || s.closed) { lost = true; break }
+                    // The same when the bike was switched off: its Bluetooth part keeps the connection.
+                    val gone = e is ConnectionLost || s.closed || try { !isOn(s) } catch (_: ConnectionLost) { true }
+                    if (gone) { lost = true; break }
                     failed += ride
                 }
             }

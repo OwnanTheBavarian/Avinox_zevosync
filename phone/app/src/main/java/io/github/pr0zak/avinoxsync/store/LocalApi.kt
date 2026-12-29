@@ -197,8 +197,11 @@ class LocalApi(context: Context, private val store: LocalStore = LocalStore(cont
                     zip.closeEntry()
                 }
             }
-            return "${files[0].first.removeSuffix(".proto")}-merged.zip" to out.toByteArray()
+            return oneFileName(files) to out.toByteArray()
         }
+
+        internal fun oneFileName(files: List<Pair<String, ByteArray>>): String =
+            files.singleOrNull()?.first ?: "${files[0].first.removeSuffix(".proto")}-merged.zip"
 
         private const val MAX_RIDE_LIST = 10_000
 

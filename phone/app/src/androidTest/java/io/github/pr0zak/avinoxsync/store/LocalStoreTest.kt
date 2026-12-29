@@ -270,7 +270,7 @@ class LocalStoreTest {
     @Test fun an_incomplete_zip_says_what_it_brought() = runTest {
         val whole = zip("raw/a.proto" to ride(1), "raw/b.proto" to ride(2, start = 1_760_100_000))
         val r = Archive.import(context, java.io.ByteArrayInputStream(whole.copyOf(whole.size * 3 / 4)), store)
-        assertEquals("The zip file is incomplete. 1 new ride was imported before that.", r.message)
+        assertEquals("The zip file is incomplete. 1 ride was imported before that.", r.message)
         assertEquals(1, r.stored)
     }
 

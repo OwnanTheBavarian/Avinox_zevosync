@@ -1,6 +1,6 @@
 # ZevoSync privacy policy
 
-Last updated: 22 December 2026
+Last updated: 29 December 2026
 
 ZevoSync is a free, open-source Android app that downloads rides from an
 e-bike with the DJI Avinox drive unit over Bluetooth and keeps them on your
