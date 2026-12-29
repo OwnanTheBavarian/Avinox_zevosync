@@ -24,8 +24,8 @@ import java.net.URL
  * Shows the bike in Home Assistant as a device with sensors, through the
  * interface of Home Assistant's own phone app (its `mobile_app` integration).
  *
- * An access token is needed once, to add the device, and is not kept. Home
- * Assistant answers with a webhook ID, and later requests need only that. The
+ * Adding the device needs a sign-in ([HomeAssistantSignIn]) or an access token,
+ * once; neither is kept. Home Assistant answers with a webhook ID, and later requests need only that. The
  * ID works like a password, so it is in [SecretStore] and never in the log.
  */
 object HomeAssistant {
@@ -203,35 +203,74 @@ object HomeAssistant {
         }
     }
 
-    /** Adds this phone's bike to the Home Assistant at [address]. [token] is used here only and not saved. */
+    /** Connects with an access [token] made in Home Assistant. It is used here only and not saved. */
     suspend fun connect(context: Context, address: String, token: String): Outcome = withContext(Dispatchers.IO) {
         check(token)?.let { return@withContext it }
         val base = Address.resolve(address)?.takeIf { it.isNotEmpty() } ?: return@withContext BAD_ADDRESS
-        lock.withLock {
-            val prefs = Prefs(context)
-            var hook: String? = null
+        register(context, base, token)
+    }
+
+    /** Connects with the [code] of a sign-in on Home Assistant's page, and ends that sign-in again. */
+    internal suspend fun connectWithCode(context: Context, base: String, clientId: String, code: String, verifier: String): Outcome =
+        withContext(Dispatchers.IO) {
+            var access: String? = null
+            var refresh: String? = null
             val error = request {
-                val r = http("$base/api/mobile_app/registrations", token, registration(prefs.haDeviceId))
-                if (r.code == 201) hook = runCatching { JSONObject(r.body).getString("webhook_id") }.getOrNull()
-                tokenError(r.code) ?: when {
-                    r.code == 404 -> NO_MOBILE_APP
-                    hook == null -> "Home Assistant answered HTTP ${r.code}."
-                    else -> null
-                }
+                val r = form(
+                    "$base/auth/token",
+                    "grant_type" to "authorization_code", "code" to code, "client_id" to clientId, "code_verifier" to verifier,
+                )
+                val o = runCatching { JSONObject(r.body) }.getOrNull()
+                access = o?.optString("access_token")?.takeIf { it.isNotEmpty() }
+                refresh = o?.optString("refresh_token")?.takeIf { it.isNotEmpty() }
+                if (r.code == 200 && access != null) null else "Home Assistant did not accept the sign-in (HTTP ${r.code})."
             }
-            if (error != null) return@withLock Outcome(false, error)
-            SecretStore(context).put(SecretStore.HA_WEBHOOK, hook)
-            prefs.haUrl = base
-            prefs.haSensors = "{}"
-            prefs.haSentAt = 0
-            prefs.haError = ""
-            Outcome(true, "Connected.")
+            if (error != null) return@withContext Outcome(false, error)
+            try {
+                register(context, base, access!!)
+            } finally {
+                refresh?.let { t -> runCatching { form("$base/auth/revoke", "token" to t) } }
+            }
+        }
+
+    /** Adds this phone's bike as a device and keeps the webhook ID. */
+    private suspend fun register(context: Context, base: String, token: String): Outcome = lock.withLock {
+        val prefs = Prefs(context)
+        var hook: String? = null
+        val error = request {
+            val r = http("$base/api/mobile_app/registrations", token, registration(prefs.haDeviceId))
+            if (r.code == 201) hook = runCatching { JSONObject(r.body).getString("webhook_id") }.getOrNull()
+            tokenError(r.code) ?: when {
+                r.code == 404 -> NO_MOBILE_APP
+                hook == null -> "Home Assistant answered HTTP ${r.code}."
+                else -> null
+            }
+        }
+        if (error != null) return@withLock Outcome(false, error)
+        SecretStore(context).put(SecretStore.HA_WEBHOOK, hook)
+        prefs.haUrl = base
+        prefs.haSensors = "{}"
+        prefs.haSentAt = 0
+        prefs.haError = ""
+        Outcome(true, "Connected.")
+    }
+
+    /** Null when Home Assistant answers at [base], else what happened. */
+    internal suspend fun reachable(base: String): String? = withContext(Dispatchers.IO) {
+        request {
+            // The list of ways to sign in: public, and only Home Assistant has it.
+            val r = http("$base/auth/providers", null, null)
+            when {
+                r.code == 200 && runCatching { JSONObject(r.body).has("providers") }.getOrDefault(false) -> null
+                r.code in 300..399 -> "The address leads to another one (HTTP ${r.code})."
+                else -> "No Home Assistant at this address."
+            }
         }
     }
 
     /**
-     * Before connecting: checks the address and [token]. After: checks that Home Assistant
-     * still knows this phone. Changes nothing there.
+     * Before connecting: checks the address, and the [token] when there is one. After: checks
+     * that Home Assistant still knows this phone. Changes nothing there.
      */
     suspend fun test(context: Context, address: String, token: String): Outcome = withContext(Dispatchers.IO) {
         val hook = SecretStore(context).get(SecretStore.HA_WEBHOOK)
@@ -247,8 +286,11 @@ object HomeAssistant {
                 }
             }
         } else {
-            check(token)?.let { return@withContext it }
             val base = Address.resolve(address)?.takeIf { it.isNotEmpty() } ?: return@withContext BAD_ADDRESS
+            if (token.isEmpty()) {
+                return@withContext reachable(base)?.let { Outcome(false, it) } ?: Outcome(true, "Home Assistant answers at this address.")
+            }
+            check(token)?.let { return@withContext it }
             request {
                 val r = http("$base/api/config", token, null)
                 val parts = runCatching { JSONObject(r.body).getJSONArray("components") }.getOrNull()
@@ -273,7 +315,8 @@ object HomeAssistant {
         prefs.haError = ""
     }
 
-    private val BAD_ADDRESS = Outcome(false, "The address is not an http or https address.")
+    internal val BAD_ADDRESS = Outcome(false, "The address is not an http or https address.")
+    internal const val UNREACHABLE = "Home Assistant unreachable."
     private const val NO_MOBILE_APP = "The Mobile App integration is off in Home Assistant."
 
     private fun check(token: String): Outcome? = when {
@@ -299,13 +342,19 @@ object HomeAssistant {
     private inline fun request(block: () -> String?): String? = try {
         block()
     } catch (e: IOException) {
-        "Home Assistant unreachable."
+        UNREACHABLE
     } catch (e: IllegalArgumentException) {
         "The address is not valid."
     }
 
-    /** POST with [body], GET without. */
-    private fun http(url: String, token: String?, body: JSONObject?): Reply {
+    /** POST with [body] as JSON, GET without. */
+    private fun http(url: String, token: String?, body: JSONObject?): Reply =
+        send(url, token, "application/json", body?.toString())
+
+    private fun form(url: String, vararg fields: Pair<String, String>): Reply =
+        send(url, null, "application/x-www-form-urlencoded", fields.joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" })
+
+    private fun send(url: String, token: String?, type: String, body: String?): Reply {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
         c.readTimeout = 15_000
@@ -314,10 +363,10 @@ object HomeAssistant {
         token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
         return try {
             if (body != null) {
-                val bytes = body.toString().toByteArray()
+                val bytes = body.toByteArray()
                 c.requestMethod = "POST"
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Content-Type", type)
                 c.setFixedLengthStreamingMode(bytes.size)
                 c.outputStream.use { it.write(bytes) }
             }
