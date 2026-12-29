@@ -983,8 +983,8 @@ private fun GearTimes(secs: Map<Int, Int>, color: (Float) -> Color) {
 
 /**
  * A line chart over the whole ride sharing the selected sample [sel]:
- * horizontal drags select (vertical scrolling still works), the cursor and a
- * value bubble show where the selection is.
+ * horizontal drags select (vertical scrolling still works), the cursor shows where
+ * the selection is and the line above the chart its values.
  */
 @Composable
 private fun Chart(
@@ -1022,8 +1022,19 @@ private fun Chart(
     Panel(padding = 12.dp) {
         Row(verticalAlignment = Alignment.Bottom) {
             Lbl(title, Modifier.weight(1f))
-            Text(summary ?: "avg ${fmt(known.average().toFloat())} · max ${fmt(known.max())} $unit",
-                style = AvxType.mono, color = c.ink2)
+            // The selected moment is read out here and not at the cursor, where it would cover the line.
+            val picked = sel?.let { s ->
+                buildList {
+                    val v2 = second?.getOrNull(s)
+                    add(values.getOrNull(s)?.let { "${fmt(it)} $unit".trim() } ?: "—")
+                    if (v2 != null) add("rider ${fmt(v2)}")
+                    extra(s)?.let { add(it) }
+                    add(hmm(elapsed(s)))
+                    d.dist.getOrNull(s)?.let { add("%.1f %s".format(it, Units.distUnit)) }
+                }.joinToString(" · ")
+            }
+            Text(picked ?: summary ?: "avg ${fmt(known.average().toFloat())} · max ${fmt(known.max())} $unit",
+                style = AvxType.mono, color = if (picked != null) c.ink else c.ink2, maxLines = 1)
         }
         Spacer(Modifier.height(8.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().height(150.dp)) {
@@ -1099,31 +1110,6 @@ private fun Chart(
             }
             Text("${fmt(hi)} $unit".trim(), style = AvxType.mono, fontSize = 11.sp, color = label, modifier = Modifier.align(Alignment.TopEnd).then(backing))
             Text(fmt(lo), style = AvxType.mono, fontSize = 11.sp, color = label, modifier = Modifier.align(Alignment.BottomEnd).then(backing))
-            // Value bubble at the cursor.
-            sel?.let { s ->
-                val v = values.getOrNull(s)
-                val v2 = second?.getOrNull(s)
-                if (v != null || v2 != null) {
-                    val text = buildString {
-                        if (v != null) append(if (bars != null) "$title ${fmt(v)}" else "${fmt(v)} $unit")
-                        if (v2 != null) append(if (isEmpty()) "rider ${fmt(v2)} $unit" else " · rider ${fmt(v2)}")
-                        extra(s)?.let { append(" · $it") }
-                        append("\n${hmm(elapsed(s))}")
-                        d.dist.getOrNull(s)?.let { append(" · %.1f %s".format(it, Units.distUnit)) }
-                        if (bars == null) d.gear.getOrNull(s)?.let { append(" · gear ${it.toInt()}") }
-                    }
-                    val xDp = maxWidth * (s.toFloat() / (n - 1))
-                    val bw = minOf(200.dp, maxWidth)
-                    val left = (xDp - bw / 2).coerceIn(0.dp, maxWidth - bw)
-                    Box(Modifier.offset(x = left).width(bw), contentAlignment = Alignment.TopCenter) {
-                        Text(
-                            text, style = AvxType.num(14), textAlign = TextAlign.Center, color = c.app,
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(cursor.copy(alpha = 0.92f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-            }
         }
         // X axis: elapsed time and distance at five even marks.
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
