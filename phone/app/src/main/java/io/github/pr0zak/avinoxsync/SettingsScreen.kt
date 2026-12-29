@@ -262,6 +262,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                         Spacer(Modifier.width(6.dp))
                         Text(if (syncing) "Syncing…" else "Sync now")
                     }
+                    if (syncing) OutlinedButton(shape = AvxButtonShape, enabled = !syncState.stopping, onClick = { SyncState.cancel() }) { Text("Cancel") }
                 }
                 Hint("Every 15 min on Wi-Fi.")
             }

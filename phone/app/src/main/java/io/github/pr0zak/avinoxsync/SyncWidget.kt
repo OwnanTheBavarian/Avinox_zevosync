@@ -28,11 +28,21 @@ class SyncWidget : AppWidgetProvider() {
             SyncWorker.syncNow(context)
             return
         }
+        if (intent.action == ACTION_CANCEL) {
+            SyncState.cancel()
+            return
+        }
         super.onReceive(context, intent)
     }
 
     companion object {
         private const val ACTION_SYNC = "io.github.pr0zak.avinoxsync.SYNC_NOW"
+
+        private const val ACTION_CANCEL = "io.github.pr0zak.avinoxsync.SYNC_CANCEL"
+
+        /** The broadcast of Cancel in the sync notification. */
+        fun cancelIntent(context: Context): Intent =
+            Intent(context, SyncWidget::class.java).setAction(ACTION_CANCEL)
 
         /** The broadcast both widgets send for Sync now. */
         fun syncIntent(context: Context): Intent =

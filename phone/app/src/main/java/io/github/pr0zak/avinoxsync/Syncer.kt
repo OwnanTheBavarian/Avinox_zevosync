@@ -81,8 +81,11 @@ object Syncer {
             AppLog.w("ZevoSync", "rebuild failed", e)
         }
         // Rides straight from the bike over Bluetooth, if it is on and in range.
+        // A cancelled run keeps the rides it already saved.
+        var saved = 0
         val bike = try {
-            BikeSync.run(context, manual, onStatus)
+            SyncState.stop.run { BikeSync.run(context, manual, onStatus) { saved++ } ?: Unit }
+                ?: BikeSync.canceled(context, saved)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -105,8 +108,9 @@ object Syncer {
         }
         // New rides to the integrations that are set up.
         try {
-            io.github.pr0zak.avinoxsync.integrations.Integrations.runAll(context)
-                .forEach { AppLog.w("ZevoSync", it) }
+            // Not after a cancel: the next sync sends them.
+            SyncState.stop.run { io.github.pr0zak.avinoxsync.integrations.Integrations.runAll(context) }
+                ?.forEach { AppLog.w("ZevoSync", it) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

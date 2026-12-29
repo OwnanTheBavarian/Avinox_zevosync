@@ -10,6 +10,8 @@ data class SyncStatus(
     val message: String? = null,
     val lastResultMessage: String? = null,
     val completedCount: Long = 0L,
+    /** The user cancelled this sync; it is finishing. */
+    val stopping: Boolean = false,
 )
 
 /**
@@ -73,13 +75,22 @@ class SyncTracker {
             message = msg,
             lastResultMessage = lastResult,
             completedCount = completed,
+            stopping = _state.value.stopping,
         )
     }
 
     /** Publishes the current progress text while a sync is queued or running. */
     fun progress(message: String) = synchronized(lock) {
         if (activeRuns == 0 && !enqueued) return
+        if (_state.value.stopping) return
         _state.value = _state.value.copy(running = true, message = message)
+    }
+
+    /** Marks a queued or running sync as cancelled by the user; false when there is none or it already is. */
+    fun stopping(): Boolean = synchronized(lock) {
+        if ((activeRuns == 0 && !enqueued) || _state.value.stopping) return false
+        _state.value = _state.value.copy(message = STOPPING, stopping = true)
+        true
     }
 
     /**
@@ -108,19 +119,35 @@ class SyncTracker {
 
     companion object {
         const val STARTING = "Starting sync…"
+        const val STOPPING = "Canceling…"
     }
 }
 
 /** Process-wide sync state observed by Home/Bike and Settings. */
 object SyncState {
     private val tracker = SyncTracker()
+    // The state and the stop request change together: a cancel that comes just as a sync ends
+    // must not stay behind and cancel the next one.
+    private val lock = Any()
     const val STARTING = SyncTracker.STARTING
 
     val state: StateFlow<SyncStatus> get() = tracker.state
 
-    fun enqueue(initialMessage: String = STARTING): Boolean = tracker.enqueue(initialMessage)
-    fun cancelEnqueue() = tracker.cancelEnqueue()
-    fun start(fromEnqueue: Boolean = false, initialMessage: String = STARTING) = tracker.start(fromEnqueue, initialMessage)
+    /** Runs the steps of a sync that the user can cancel; see [cancel]. */
+    val stop = SyncStop()
+
+    /** Cancels the queued or running sync, also a scheduled one. Rides already saved stay. */
+    fun cancel() = synchronized(lock) {
+        if (tracker.stopping()) stop.request()
+    }
+
+    fun enqueue(initialMessage: String = STARTING): Boolean = synchronized(lock) { tracker.enqueue(initialMessage) }
+    fun cancelEnqueue() = synchronized(lock) { tracker.cancelEnqueue(); resetWhenIdle() }
+    fun start(fromEnqueue: Boolean = false, initialMessage: String = STARTING) =
+        synchronized(lock) { tracker.start(fromEnqueue, initialMessage) }
     fun progress(message: String) = tracker.progress(message)
-    fun finish(resultMessage: String? = null) = tracker.finish(resultMessage)
+    fun finish(resultMessage: String? = null) = synchronized(lock) { tracker.finish(resultMessage); resetWhenIdle() }
+
+    // Only once the whole sync has ended, so a cancel reaches every step of it.
+    private fun resetWhenIdle() { if (!tracker.state.value.running) stop.reset() }
 }

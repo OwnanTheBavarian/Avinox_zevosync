@@ -452,9 +452,9 @@ fun bikePart(msg: String): String? =
         else -> b
     }
 
-/** New rides in a sync result: the bike's "N of M ride(s) downloaded". */
+/** New rides in a sync result: the bike's "N of M ride(s) downloaded" or "canceled, N ride(s) downloaded". */
 fun uploadedCount(msg: String): Int =
-    Regex("bike: (\\d+) of").find(msg)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    Regex("bike: (?:canceled, (\\d+)|(\\d+) of)").find(msg)?.groupValues?.drop(1)?.firstNotNullOfOrNull { it.toIntOrNull() } ?: 0
 
 /** True when the phone part of a sync result (everything but "bike: …") reports a failure. */
 fun phoneFailed(msg: String): Boolean {
@@ -477,6 +477,7 @@ fun shortResult(full: String, bikeOn: Boolean = false): String {
         if (bikeMsg == "bike: not nearby") return if (bikeOn) "Bike connected" else "Bike not nearby"
         if (bikeMsg == "bike: not checked") return if (bikeOn) "Bike connected" else "Bike not checked"
         if (bikeMsg == "bike: busy") return "Bike busy"
+        if (bikeMsg == "bike: canceled") return "Sync canceled"
     }
     val done = "saved"
     return when {
@@ -500,7 +501,7 @@ fun isUpToDate(msg: String): Boolean {
 /** Bike results that are states, not errors: off, not nearby, not checked, nothing new, live battery, skipped, "N new", "N of M". */
 fun isBikeNonError(bike: String): Boolean =
     bike in setOf("bike: off", "bike: not nearby", "bike: not checked", "bike: downloads off", "bike: live battery reading") ||
-        bike.startsWith("bike: nothing new") || bike.startsWith("bike: skipped") ||
+        bike.startsWith("bike: nothing new") || bike.startsWith("bike: skipped") || bike.startsWith("bike: canceled") ||
         Regex("bike: [1-9]\\d* (new|of \\d+).*").matches(bike)
 
 /** The last log line as a user-facing result, or [fallback] when it is missing or holds a hex dump. */
