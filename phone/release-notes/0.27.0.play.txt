@@ -1,0 +1,9 @@
+Home Assistant: show the bike's battery, range, charging, last ride and totals in Home Assistant. Off until you connect it under Settings → Integrations. No locations are sent.
+
+Sync: rides download faster, and a running sync can be cancelled. Rides left out after lost connections are tried again.
+
+Ride page: save a ride as a file. Chart values no longer cover the line.
+
+Import: the zip from Avinox Ride Explorer can be imported.
+
+Fixed: "2 merged" was cut off in the ride list.
