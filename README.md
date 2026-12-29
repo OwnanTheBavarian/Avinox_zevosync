@@ -116,7 +116,7 @@ Nano, Google's ML Kit sends Google usage data, not the questions
   fewer sensors.
 - **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/):**
   an independent website that shows Avinox ride files in the browser. ZevoSync
-  imports its zip, and Share ride file on the ride page saves a ride as the
+  imports its zip, and Share ride file on the ride page sends another app the
   `.proto` file it reads. The file holds the exact route and the bike's serial number.
 
 ## Install

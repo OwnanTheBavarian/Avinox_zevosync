@@ -302,7 +302,7 @@ answer after waking, and to go silent after power off.
 |------|---------------|
 | `57/09` bytes 25–28 | bits 5 and 17 have always been on |
 | `57/09` byte 61 | why it changes from 1 to 3 during a ride |
-| Walk assist | no flag found. It probably shows as 1 to 2 W of motor power with no rider power at 2 to 3 km/h |
+| Walk assist | no flag in the ride file; field 8 keeps the selected assist mode. It shows as a steady 3.7 to 3.9 km/h with motor power and torque, a cadence of about 10 and no rider power or torque. With the wheel off the ground the motor power is 2 to 3 W. Motor power without rider power alone is not enough: it also occurs at higher speeds while the gear changes. Not known for the live data |
 | `57/81 [13]` | Avinox Ride asks for it about once a second; the answer is four zero bytes, also while pedalling |
 | `57/03` | Avinox Ride can read assist mode, speed, power, cadence, torque, ride time, ride distance, total distance and gear from it; never seen |
 | `57/07 [32]` | Avinox Ride asks for it repeatedly; contains a number that was lower in a later reading |
