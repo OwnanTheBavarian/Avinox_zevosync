@@ -88,15 +88,46 @@ class LocalStore(
      * True when the rides that make up this file of a merged ride are on the phone: at least two
      * of the same bike, one after another within its time, with as many samples together (a few
      * may differ). Rides that overlap count once, so another merged ride is not taken for a part.
+     * Ride Explorer gives a merged ride the number of its first ride, so a shorter ride with the
+     * file's own number is a part too.
      */
     suspend fun hasPartsOf(merged: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val inside = ridesInside(RideParser.header(merged))
+        if (inside.size < 2) return@withContext false
         val r = RideParser.parse(merged)
         val parts = ArrayList<RideRow>()
-        dao.rides()
-            .filter { it.serial == r.serial && it.rideId != r.rideId && it.start >= r.start - 2 && it.end <= r.end + 2 }
+        inside.filter { it.rideId != r.rideId || it.sampleCount < r.samples.size }
             .sortedWith(compareBy({ it.end }, { -it.start }))
             .forEach { if (parts.isEmpty() || it.start >= parts.last().end - 2) parts.add(it) }
         parts.size >= 2 && parts.sumOf { it.sampleCount } >= r.samples.size * 0.98
+    }
+
+    /** True when the phone has a ride with another number within this file's time; one ride cannot hold another. */
+    suspend fun holdsOtherRides(data: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val h = RideParser.header(data)
+        ridesInside(h).any { it.rideId != h.rideId }
+    }
+
+    private suspend fun ridesInside(h: RideParser.Header) = dao.ridesWithin(h.serial, h.start - 2, h.end + 2)
+
+    /**
+     * ZevoSync 0.27.0 let Ride Explorer's merged ride replace its first ride, which has the same
+     * number. When [merged] is stored that way, the longest shorter file of that number, which was
+     * kept, takes its place again. True when that was done.
+     */
+    suspend fun putFirstRideBack(merged: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val h = RideParser.header(merged)
+            val sha = sha256(merged)
+            val row = dao.ride(h.serial, h.rideId)?.takeIf { it.rawSha256 == sha } ?: return@withLock false
+            val (raw, ride) = dao.raws(h.serial, h.rideId)
+                .filter { it.sha256 != sha && rawFile(it.sha256).exists() }
+                .mapNotNull { raw -> runCatching { raw to RideParser.parse(rawFile(raw.sha256).readBytes(), raw.sourceFile) }.getOrNull() }
+                .filter { (_, r) -> r.samples.size < row.sampleCount }
+                .maxByOrNull { (_, r) -> r.samples.size } ?: return@withLock false
+            db.withTransaction { save(ride, raw.sha256, raw.sourceFile) }
+            true
+        }
     }
 
     /** Ride numbers stored on the phone. */

@@ -34,7 +34,9 @@ import java.util.zip.ZipOutputStream
  * A zip from Ride Explorer has its ride files outside any folder and no
  * meta.json; it is read too. A ride merged in Avinox Ride is a file of its own
  * there, next to the rides it was made from, and is left out when those are on
- * the phone, so the distance is not counted twice.
+ * the phone, so the distance is not counted twice. So is a ride merged in Ride
+ * Explorer, which has the number of its first ride; when a ride is missing it
+ * is kept under a number of its own, so it never replaces that first ride.
  *
  * Import treats the zip as untrusted: only `meta.json`, `raw/<name>.proto` and
  * `<name>.proto` are read, by name and never written to disk under that name; each entry is
@@ -52,6 +54,11 @@ object Archive {
     private const val MAX_ENTRIES = 5_000
     private val RAW_NAME = Regex("""^(raw/)?[A-Za-z0-9_.\-]{1,100}\.proto$""")
 
+    /** Ride Explorer's name for a merged ride: the numbers of its rides. */
+    private val MERGED_NAME = Regex("""^Merged(-\d+){2,}\.proto$""")
+    /** Numbers from here up are given to merged rides; a bike counts its rides from 1. */
+    private const val OWN_NUMBERS = 0x8000_0000L
+
     data class ExportResult(val rides: Int, val gpx: Int, val fit: Int)
 
     data class Settings(val suspensionJson: String?, val hrMax: Int?) {
@@ -61,7 +68,7 @@ object Archive {
     data class ImportResult(
         val stored: Int, val updated: Int, val same: Int, val skipped: Int,
         val settings: Settings?, val error: String? = null,
-        /** Rides merged in Avinox Ride, left out because the rides they were made from are on the phone. */
+        /** Rides merged in Avinox Ride or Ride Explorer, left out because the rides they were made from are on the phone. */
         val merged: Int = 0,
     ) {
         val message: String get() = error?.let {
@@ -192,8 +199,9 @@ object Archive {
                         continue
                     }
                     try {
-                        if (RideParser.isMerged(bytes)) {
-                            // Only once the other rides are in is it known whether it is needed.
+                        if (RideParser.isMerged(bytes) || MERGED_NAME.matches(name) || RideParser.hasGaps(bytes)) {
+                            // Only once the other rides are in is it known whether it is a merged
+                            // ride and whether it is needed.
                             val f = File.createTempFile("merged", ".proto", laterDir)
                             later.add(f to name)
                             f.writeBytes(bytes)
@@ -203,10 +211,23 @@ object Archive {
                     }
                 }
             }
-            for ((f, name) in later) try {
+            // Shortest first: a merged ride comes after the rides it was made from.
+            for ((f, name) in later.sortedBy { it.first.length() }) try {
                 val bytes = f.readBytes()
                 f.delete()
-                if (store.hasPartsOf(bytes)) merged++ else add(bytes, name)
+                val number = RideParser.header(bytes).rideId
+                // Merged in Ride Explorer: it has the number of its first ride.
+                val borrowed = !RideParser.isMerged(bytes) && number < OWN_NUMBERS &&
+                    (MERGED_NAME.matches(name) || store.holdsOtherRides(bytes))
+                if (borrowed && store.putFirstRideBack(bytes)) updated++
+                when {
+                    store.hasPartsOf(bytes) -> merged++
+                    borrowed -> {
+                        val crc = java.util.zip.CRC32().apply { update(bytes) }.value
+                        add(RideParser.withRideId(bytes, OWN_NUMBERS or crc), name)
+                    }
+                    else -> add(bytes, name)
+                }
             } catch (e: RideParser.FormatException) {
                 skipped++
             }

@@ -321,4 +321,18 @@ class RideParserTest {
         out.write(empty)
         assertThrows(RideParser.FormatException::class.java) { RideParser.parse(out.toByteArray()) }
     }
+
+    @Test fun gaps_and_another_number() {
+        val n = 100
+        val samples = Array(n) { Msg().v(72, 1_700_000_000L + it).bytes() }
+        fun whole(end: Long) = samples.fold(header(end = 1_700_000_000 + end)) { acc, f -> acc + frame(f) }
+        assertEquals(false, RideParser.hasGaps(whole(100)))
+        assertEquals(false, RideParser.hasGaps(whole(109)))
+        assertEquals(true, RideParser.hasGaps(whole(110)))
+        assertThrows(RideParser.FormatException::class.java) { RideParser.hasGaps(ByteArray(300)) }
+
+        val other = RideParser.withRideId(whole(100), 0xFEDC_BA98L)
+        assertEquals(RideParser.Header(0xFEDC_BA98L, 1_700_000_000, 1_700_000_100, "TESTSERIAL01"), RideParser.header(other))
+        assertEquals(RideParser.parse(whole(100)).samples, RideParser.parse(other).samples)
+    }
 }

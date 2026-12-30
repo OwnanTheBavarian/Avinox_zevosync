@@ -267,6 +267,69 @@ class LocalStoreTest {
         assertEquals(null, r.error); assertEquals(1, r.merged); assertEquals(0, r.stored)
     }
 
+    /** A ride merged in Ride Explorer: the first ride's number, and nothing that marks it as merged. */
+    private fun explorerZip(vararg singles: Pair<Long, Long>): Pair<ByteArray, Array<Pair<String, ByteArray>>> {
+        val start = singles.first().second
+        val n = (singles.last().second + 600 - start).toInt()
+        return ride(singles.first().first, n = n, extra = singles.size * 600 - n, start = start) to
+            singles.map { (id, at) -> "BIKE_$id.proto" to ride(id, start = at) }.toTypedArray()
+    }
+
+    private suspend fun import(vararg files: Pair<String, ByteArray>) =
+        Archive.import(context, java.io.ByteArrayInputStream(zip(*files)), store)
+
+    @Test fun a_ride_merged_in_ride_explorer_does_not_replace_its_first_ride() = runTest {
+        val t = 1_760_000_000L
+        val (all, one) = explorerZip(871L to t, 872L to t + 1_600, 873L to t + 5_000)
+        // With its own name and without, before and after the rides it was made from.
+        for (name in listOf("Merged-871-872-873.proto", "renamed.proto")) for (first in listOf(true, false)) {
+            val r = if (first) import(name to all, *one) else import(*one, name to all)
+            assertEquals(null, r.error); assertEquals(1, r.merged); assertEquals(0, r.updated)
+            assertEquals(setOf(871L, 872L, 873L), store.rideIds())
+            assertEquals(listOf(600, 600, 600), db.rides().rides().map { it.sampleCount })
+        }
+    }
+
+    @Test fun a_ride_merged_in_ride_explorer_gets_its_own_number_when_a_ride_is_missing() = runTest {
+        val t = 1_760_000_000L
+        val (all, one) = explorerZip(881L to t, 882L to t + 1_600)
+        val r = import(one[0], "Merged-881-882.proto" to all)
+        assertEquals(2, r.stored); assertEquals(0, r.updated); assertEquals(0, r.merged)
+        assertEquals(600, db.rides().ride("TESTSERIAL0001", 881)!!.sampleCount)
+        assertEquals(1, store.rideIds().count { it >= 0x8000_0000L })
+        val again = import("Merged-881-882.proto" to all)
+        assertEquals(1, again.same); assertEquals(0, again.stored)
+        // Exported and imported again it keeps that number.
+        val own = store.rideIds().max()
+        val back = import("raw/x_$own.proto" to store.rawFile(db.rides().ride("TESTSERIAL0001", own)!!.rawSha256).readBytes())
+        assertEquals(1, back.same); assertEquals(2, store.count())
+    }
+
+    @Test fun importing_again_repairs_a_first_ride_that_was_replaced() = runTest {
+        val t = 1_760_000_000L
+        for (singleFirst in listOf(true, false)) {
+            val id = if (singleFirst) 891L else 895L
+            val at = if (singleFirst) t else t + 100_000
+            val (all, one) = explorerZip(id to at, id + 1 to at + 1_600)
+            // As 0.27.0 did: every file stored as it came.
+            if (singleFirst) store.ingest(one[0].second, "a")
+            store.ingest(all, "m")
+            store.ingest(one[1].second, "b")
+            assertEquals(1_200, db.rides().ride("TESTSERIAL0001", id)!!.sampleCount)
+            val r = import("Merged-$id-${id + 1}.proto" to all, *one)
+            assertEquals(1, r.updated); assertEquals(1, r.merged); assertEquals(0, r.stored)
+            assertEquals(600, db.rides().ride("TESTSERIAL0001", id)!!.sampleCount)
+        }
+        assertEquals(4, store.count())
+    }
+
+    @Test fun a_longer_file_of_a_ride_with_a_pause_still_replaces_the_short_one() = runTest {
+        store.ingest(ride(899, n = 300), "early")
+        val r = import("BIKE_899.proto" to ride(899, n = 1_500, extra = -400))
+        assertEquals(1, r.updated); assertEquals(0, r.merged)
+        assertEquals(1_100, db.rides().ride("TESTSERIAL0001", 899)!!.sampleCount)
+    }
+
     @Test fun an_incomplete_zip_says_what_it_brought() = runTest {
         val whole = zip("raw/a.proto" to ride(1), "raw/b.proto" to ride(2, start = 1_760_100_000))
         val r = Archive.import(context, java.io.ByteArrayInputStream(whole.copyOf(whole.size * 3 / 4)), store)

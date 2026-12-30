@@ -100,6 +100,34 @@ object RideParser {
         return false
     }
 
+    /** What a ride file's header says, without reading its samples. */
+    data class Header(val rideId: Long, val start: Long, val end: Long, val serial: String)
+
+    fun header(data: ByteArray): Header {
+        if (data.size < HEADER_SIZE_V6 || u32(data, 0) != MAGIC) throw FormatException("not an Avinox cloud ride record")
+        return Header(u32(data, 6), u32(data, 10), u32(data, 14), ascii(data, 110, 128))
+    }
+
+    /**
+     * True when the ride has at least [seconds] fewer samples than seconds, as a file made of
+     * several rides does: nothing is recorded between them. Pauses do the same, so this only says
+     * that the file may be a merged one. The samples are counted, not read.
+     */
+    fun hasGaps(data: ByteArray, seconds: Int = 10): Boolean {
+        val h = header(data)
+        var p = headerSize(data)
+        var samples = 0L
+        while (data.size - p >= 4 && isFrame(u16(data, p))) {
+            samples++
+            p += u16(data, p + 2) + 6
+        }
+        return h.end - h.start - samples >= seconds
+    }
+
+    /** The same file under another ride number. */
+    fun withRideId(data: ByteArray, rideId: Long): ByteArray =
+        data.copyOf().also { for (i in 0 until 4) it[6 + i] = (rideId ushr (8 * i)).toByte() }
+
     private fun isFrame(type: Int) = type == FRAME_TYPE || type == FRAME_TYPE_ALT
 
     /**
