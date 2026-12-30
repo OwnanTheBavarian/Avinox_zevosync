@@ -446,12 +446,18 @@ function periodPills() {
 }
 function setTools(...nodes) { document.getElementById("tools").replaceChildren(...nodes.filter(Boolean)); }
 
+// Battery used in %; a merged ride says it itself, as it may have been charged in between.
+function battUse(r) {
+  if (r.battery_used_pct != null) return r.battery_used_pct;
+  return r.battery_start == null || r.battery_end == null ? null : r.battery_start - r.battery_end;
+}
+
 // Range estimate: today's battery divided by your average battery use per
 // distance (sum of battery drop / sum of distance over every ride that has
 // both). Only an estimate: terrain, assist level and cold change it a lot.
 function batteryPerDist(all) {
   const rs = all.filter((r) => r.battery_start != null && r.battery_end != null && r.distance_km > 0);
-  const drop = rs.reduce((a, r) => a + Math.max(0, r.battery_start - r.battery_end), 0);
+  const drop = rs.reduce((a, r) => a + Math.max(0, battUse(r)), 0);
   const d = rs.reduce((a, r) => a + toUnitDist(r.distance_km), 0);
   return rs.length && drop > 0 && d > 0 ? { per: drop / d, n: rs.length } : null;
 }
@@ -515,7 +521,7 @@ async function renderOverview() {
   const rides = all.filter(inRange);
   const asc = [...rides].sort((a, b) => new Date(a.start) - new Date(b.start));
   const sum = (k) => rides.reduce((a, r) => a + (r[k] || 0), 0);
-  const battUsed = rides.reduce((a, r) => a + ((r.battery_start ?? 0) - (r.battery_end ?? 0)), 0);
+  const battUsed = rides.reduce((a, r) => a + (battUse(r) ?? 0), 0);
   setTools(periodPills());
 
   // Lead with what the rider asks before and after a ride: charge and range, how the
@@ -523,12 +529,12 @@ async function renderOverview() {
   const newest = [...all].filter((r) => !isShort(r)).sort(RIDE_SORTS.date)[0];
   const row1 = el("div", { class: "row1" },
     latest ? batteryCard(latest, all) : el("div", { class: "card empty", text: "No rides yet." }),
-    newest ? lastRideCard(newest, all) : null);
+    newest ? lastRideCard(newest) : null);
 
   const fmtDist = (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${v.toFixed(1)} ${distUnit()}`);
   const efficiency = asc.filter((r) => r.distance_km >= 1 && r.battery_start != null && r.battery_end != null).map((r) => ({
     t: new Date(r.start).getTime(),
-    value: Math.max(0, (r.battery_start - r.battery_end) / toUnitDist(r.distance_km)),
+    value: Math.max(0, battUse(r) / toUnitDist(r.distance_km)),
     label: when(r.start),
     extra: [[`${r.battery_start}% → ${r.battery_end}%`, "battery"], [`${dist(r.distance_km)} ${distUnit()}`, "distance"]],
     onClick: () => { location.hash = `#/ride/${r.id}`; },
@@ -581,17 +587,11 @@ function total(label, value, unit, foot) {
       foot ? el("small", { text: foot }) : null));
 }
 
-// The newest ride: what it was and how its drain compares with the rider's average.
-function lastRideCard(r, all) {
-  const avg = batteryPerDist(all.filter((x) => !isShort(x)));
+// The newest ride: what it was and the battery it took.
+function lastRideCard(r) {
   const d = toUnitDist(r.distance_km);
-  const drop = r.battery_start != null && r.battery_end != null ? Math.max(0, r.battery_start - r.battery_end) : null;
+  const drop = r.battery_start != null && r.battery_end != null ? Math.max(0, battUse(r)) : null;
   const per = drop != null && d >= 0.5 ? drop / d : null;
-  const vs = per != null && avg ? per / avg.per - 1 : null;
-  const verdict = vs == null ? null
-    : Math.abs(vs) < 0.1 ? "about average"
-    : vs < 0 ? `${Math.round(-vs * 100)}% below average`
-    : `${Math.round(vs * 100)}% above average`;
   const fresh = Date.now() - new Date(r.start).getTime() < 36 * 3600e3;
   const open = () => { location.hash = `#/ride/${r.id}`; };
   return el("a", { class: "card lastride", href: `#/ride/${r.id}`, "aria-label": `Open the last ride, ${when(r.start)}` },
@@ -603,7 +603,7 @@ function lastRideCard(r, all) {
         el("span", {}, el("b", { class: "num" }, dur(r.moving_time_s || r.duration_s)), " moving"))),
     drop == null ? null : el("div", { class: "lr-batt" },
       el("span", {}, "Battery ", el("b", { class: "num" }, `${r.battery_start}% → ${r.battery_end}%`)),
-      per == null ? null : el("span", {}, el("b", { class: "num" }, `${num(per, 1)}%`), ` per ${distUnit()}`, verdict ? `, ${verdict}` : "")),
+      per == null ? null : el("span", {}, el("b", { class: "num" }, `${num(per, 1)}%`), ` per ${distUnit()}`)),
     el("span", { class: "cardlink" }, "Open the ride"));
 }
 
@@ -806,7 +806,7 @@ const RIDE_KEYS = {
   maxhr: (r) => r.max_heart_rate,
   rider: (r) => r.avg_rider_power_w,
   motor: (r) => r.avg_motor_power_w,
-  batt: (r) => (r.battery_start == null || r.battery_end == null ? null : r.battery_start - r.battery_end),
+  batt: battUse,
   drain: (r) => r.battery_pct_per_km,
 };
 // dir -1 = high→low (newest first for date), 1 = low→high.
@@ -909,7 +909,7 @@ function ridesTable(rides, zones, { limit = 0, sortable = true } = {}) {
       const mv = g.rides.reduce((a, r) => a + (r.moving_time_s || 0), 0);
       const cl = g.rides.reduce((a, r) => a + (r.ascent_m || 0), 0);
       const buRides = g.rides.filter((r) => r.battery_start != null && r.battery_end != null);
-      const bu = buRides.reduce((a, r) => a + (r.battery_start - r.battery_end), 0);
+      const bu = buRides.reduce((a, r) => a + battUse(r), 0);
       const z = zones ? dominantZone(gids, zones) : null;
       tbody.append(el("tr", { class: "msub" },
         el("td", { class: "mname", text: g.month }),
@@ -921,7 +921,7 @@ function ridesTable(rides, zones, { limit = 0, sortable = true } = {}) {
         el("td", { class: "right", text: (() => {
           const rs = g.rides.filter((r) => r.battery_pct_per_km != null);
           const km = rs.reduce((x, r) => x + r.distance_km, 0);
-          const used = rs.reduce((x, r) => x + (r.battery_start - r.battery_end), 0);
+          const used = rs.reduce((x, r) => x + battUse(r), 0);
           return km > 0 ? num(used / toUnitDist(km), 1) : "—";
         })() }),
         el("td", {}),
@@ -1050,7 +1050,6 @@ async function renderRide(id) {
     api(`/api/rides/${encodeURIComponent(id)}`),
     loadAll().then((c) => c.zones),
   ]);
-  const avgDrain = batteryPerDist((await loadAll()).rides.filter((x) => !isShort(x)));
   // The ride may arrive after the user has navigated elsewhere (e.g. to
   // Suspension); drawing it then would put the ride's header and crumb on
   // the other page.
@@ -1093,17 +1092,13 @@ async function renderRide(id) {
   const drainUnit = `%/${distUnit()}`;
   // Five numbers that say what the ride was; the rest sit on one quieter line.
   const rideDrain = perUnit(r.battery_pct_per_km);
-  const drainVs = rideDrain != null && avgDrain ? rideDrain / avgDrain.per - 1 : null;
-  const drainFoot = drainVs == null ? "whole ride"
-    : Math.abs(drainVs) < 0.1 ? `about average (${num(avgDrain.per, 1)})`
-    : `${Math.round(Math.abs(drainVs) * 100)}% ${drainVs < 0 ? "below" : "above"} average`;
   const strip = el("div", { class: "wstrip" },
     stripCell("Distance", dist(r.distance_km), distUnit(), `${dur(r.moving_time_s)} moving`),
     stripCell("Climb", elev(r.ascent_m), elevUnit(), `${elev(r.descent_m)} ${elevUnit()} down`),
     stripCell("Battery", r.battery_start == null || r.battery_end == null ? "—" : `${r.battery_start}→${r.battery_end}`, "%",
-      r.battery_start == null || r.battery_end == null ? "" : `${r.battery_start - r.battery_end}% used`,
+      r.battery_start == null || r.battery_end == null ? "" : `${battUse(r)}% used`,
       r.battery_end != null && r.battery_end <= 20 ? "var(--crit)" : null),
-    stripCell(`Battery per ${distUnit()}`, num(rideDrain, 1), "%", drainFoot, "var(--drain)"),
+    stripCell(`Battery per ${distUnit()}`, num(rideDrain, 1), "%", "whole ride", "var(--drain)"),
     stripCell("Power, rider and motor", el("span", {},
       el("span", { style: "color:var(--you)", text: num(r.avg_rider_power_w) }),
       el("span", { class: "unit", text: "/" }),
@@ -1197,7 +1192,10 @@ async function renderRide(id) {
       shareBlock(gears, { aria: "Moving time by gear", emptyText: "No gear data.", timeWord: "moving" })));
   }
   bottom.append(drainPanel());
-  view.replaceChildren(strip, strip2, el("div", { class: "rgrid" }, mapCol, stack),
+  // Fills in when the phone has compared the ride with the earlier ones; the page does not wait for it.
+  const insightBox = el("section", { class: "card insights", "aria-label": "Ride insights" },
+    el("h3", { text: "Ride insights" }), el("p", { class: "note", text: "Comparing with earlier rides" }));
+  view.replaceChildren(strip, strip2, insightBox, el("div", { class: "rgrid" }, mapCol, stack),
     el("p", { class: "note", style: "margin:8px 0 0", text: "Move the pointer over the charts: every row reads out the same moment and the dot follows on the map. Drag across a chart to zoom, double-click to reset." }),
     bottom);
 
@@ -1348,6 +1346,18 @@ async function renderRide(id) {
     ]).addTo(map);
     return L.latLngBounds(pts);
   }
+  // The parts of a picked insight, under the colored route.
+  let markLayer = null;
+  function outline(parts) {
+    if (markLayer) { markLayer.remove(); markLayer = null; }
+    if (!map || !parts.length) return;
+    markLayer = L.layerGroup(parts.map(([a, b]) => {
+      const pts = [];
+      for (let i = a; i <= b; i++) if (S.lat[i] != null && S.lon[i] != null) pts.push([S.lat[i], S.lon[i]]);
+      return pts.length > 1 ? L.polyline(pts, { color: css("--ink"), weight: 11, opacity: 0.85, interactive: false, renderer: routeRenderer }) : null;
+    }).filter(Boolean)).addTo(map);
+    drawRoute(); // the route itself stays on top
+  }
   function drainPanel() {
     const st = ((r.drain && r.drain.stretches) || []).filter((x) => x.pct_per_km != null);
     const aside = `About 1 ${distUnit()} each, ±1% per stretch`;
@@ -1444,6 +1454,23 @@ async function renderRide(id) {
   const Y_AXIS = 42;
   const axisFont = "500 10px " + css("--f-mono");
   const live = defs.filter((d) => !d.skip);
+  let marks = []; // the parts of the ride a picked insight is about, as [first, last] sample
+  const fadeRest = (u) => {
+    if (!marks.length) return;
+    const { ctx } = u, { left, top, width: w, height: h } = u.bbox;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, w, h); ctx.clip();
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = css("--panel");
+    let from = left;
+    for (const [a, b] of marks) {
+      const x0 = u.valToPos(xs[a], "x", true), x1 = u.valToPos(xs[b], "x", true);
+      if (x0 > from) ctx.fillRect(from, top, x0 - from, h);
+      from = Math.max(from, x1, x0 + 2);
+    }
+    if (from < left + w) ctx.fillRect(from, top, left + w - from, h);
+    ctx.restore();
+  };
   const lastChart = live.at(-1);
   let zooming = false;
   const zoomAll = (src) => {
@@ -1567,6 +1594,7 @@ async function renderRide(id) {
       };
       data = [xs, ...def.series.map((s) => s.data)];
     }
+    opts.hooks.draw = [...(opts.hooks.draw || []), fadeRest];
     const u = new uPlot(opts, data, def.holder);
     sync.sub(u);
     rideCharts.push(u);
@@ -1574,9 +1602,183 @@ async function renderRide(id) {
   }
   onCursor(null);
   drawRoute();
+
+  // Ride insights: a click shows when in the ride a point was, on every chart and on the map.
+  let picked = null;
+  function pick(p) {
+    picked = picked === p ? null : p;
+    for (const b of insightBox.querySelectorAll(".insight")) b.setAttribute("aria-pressed", String(!!picked && b.dataset.key === picked.key));
+    marks = picked ? picked.spans.map(([a, b]) => [S.t.findIndex((t) => t >= a), S.t.findLastIndex((t) => t <= b)]).filter(([a, b]) => a >= 0 && b > a) : [];
+    for (const def of live) def.row.classList.toggle("on", !!picked && def.key === { hr: "hr", cadence: "cad", power: "power", assist: "assist", drain: "drain" }[picked.chart]);
+    for (const u of rideCharts) u.redraw();
+    if (picked && picked.chart === "drain" && routeMode !== "drain") routeButtons.querySelector('[data-mode="drain"]').click();
+    outline(marks);
+  }
+  api(`/api/rides/${encodeURIComponent(id)}/insights?units=${units}`).then(({ points }) => {
+    if (!points.length) return insightBox.remove();
+    insightBox.replaceChildren(el("h3", { text: "Ride insights" }), el("div", { class: "insightcols" }, points.map((p) => insightPoint(p, () => pick(p)))));
+  }).catch((e) => { console.error(e); insightBox.remove(); });
   new ResizeObserver(() => {
     for (const def of live) if (def.u) def.u.setSize({ width: Math.max(200, def.holder.clientWidth), height: def.u.height });
   }).observe(stack);
+}
+
+// ---------- ride insights ----------
+// The figures and their texts come from the phone (ride/Insights.kt), the same as in the app.
+const figureColor = (name) => (/^assist\d$/.test(name) ? assistColor(name.slice(6)) : `var(--${name})`);
+
+function insightPoint(p, onClick) {
+  const key = (color, text) => el("span", {}, el("span", { class: "key", style: `background:${color}` }), text);
+  const body = [];
+  if (p.band) {
+    const b = p.band, at = (v) => Math.max(0, Math.min(100, (100 * (v - b.from)) / (b.to - b.from)));
+    body.push(el("div", { class: "band" },
+      el("i", { class: "usual", style: `left:${at(b.lo)}%;width:${Math.max(1.5, at(b.hi) - at(b.lo))}%` }),
+      el("i", { class: "this", style: `left:${at(b.value)}%;background:${figureColor(b.color)}` })),
+    el("div", { class: "keys" }, key(figureColor(b.color), b.this), key("var(--mute)", b.usual)));
+  }
+  if (p.bars) {
+    const max = Math.max(1, ...p.bars.map((b) => b.value));
+    body.push(el("div", { class: "ibars" }, p.bars.flatMap((b) => [el("span", { text: b.label }),
+      el("span", { class: "track" }, el("i", { style: `width:${(100 * b.value) / max}%;background:${figureColor(b.color)}` })),
+      el("span", { class: "num" }, b.value, el("span", { class: "unit", text: b.unit }))])));
+  }
+  if (p.split != null) {
+    body.push(el("div", { class: "isplit" }, el("i", { style: `flex:${p.split};background:var(--you)` }), el("i", { style: `flex:${100 - p.split};background:var(--motor)` })),
+      el("div", { class: "keys" }, key("var(--you)", `Pedaling ${p.split}%`), key("var(--motor)", `Motor ${100 - p.split}%`)));
+  }
+  return el("button", { type: "button", class: "insight", "data-key": p.key, "aria-pressed": "false", title: "Show in the charts and on the map", onclick: onClick },
+    el("b", { text: p.title }), p.sub ? el("span", { class: "isub", text: p.sub }) : null, p.note ? el("span", { class: "note", text: p.note }) : null, ...body);
+}
+
+// ---------- trends ----------
+const TREND_RANGES = [["90", "90 days"], ["year", "This year"], ["all", "All time"]];
+let trendRange = store.get("avinox-trend-range", "90");
+if (!TREND_RANGES.some(([k]) => k === trendRange)) trendRange = "90";
+const trendPicks = {}; // the option picked in each chart
+
+async function renderTrends() {
+  const asked = trendRange;
+  const t = await api(`/api/trends?range=${asked}&units=${units}`);
+  if (!location.hash.startsWith("#/trends") || asked !== trendRange) return; // moved on meanwhile
+  setTools(el("div", { class: "pills", role: "group", "aria-label": "Date range" }, TREND_RANGES.map(([k, label]) => el("button", {
+    type: "button", "aria-pressed": String(k === trendRange), text: label,
+    onclick: () => { trendRange = k; store.set("avinox-trend-range", k); render(); },
+  }))));
+  const min = units === "mi" ? "2 miles" : "3.2 km";
+  // A chart, with a button for each thing it can show.
+  const picker = (key, options, draw) => {
+    const box = el("div", { class: "trendslot" });
+    const show = () => {
+      const s = options.find((o) => o.option === trendPicks[key]) || options[0];
+      const tools = options.length > 1 ? el("div", { class: "pills", role: "group", "aria-label": "Shown" }, options.map((o) => el("button", {
+        type: "button", "aria-pressed": String(o === s), text: o.option, onclick: () => { trendPicks[key] = o.option; show(); },
+      }))) : null;
+      box.replaceChildren(draw(s, tools));
+    };
+    show();
+    return box;
+  };
+  const weeks = t.weeks ? picker("weeks", t.weeks.options, (s, tools) => trendCard({ title: "Riding per week", value: s.average, unit: s.unit, status: "Average" },
+    columnChart(t.weeks.starts.map((w, i) => {
+      const d = new Date(`${w}T12:00:00`);
+      return { value: s.values[i], label: `Week of ${shortDate.format(d)}`, tick: shortDate.format(d) };
+    }), { yLabel: `Riding per week, ${s.unit}`, fmt: (v, axis) => (axis ? num(v, v % 1 ? 1 : 0) : `${num(v, 1)} ${s.unit}`), height: 170 }), tools)) : null;
+  if (!t.rides) {
+    view.replaceChildren(...[el("div", { class: "card empty", text: `No rides of ${min} or more in these dates.` }), weeks].filter(Boolean));
+    return;
+  }
+  document.getElementById("sub").textContent = `${t.rides} ${t.rides === 1 ? "ride" : "rides"}. Each dot is a ride. The line is the trend.`;
+  const cards = t.charts.map((c) => picker(c.key, c.options, (s, tools) => trendCard(s, trendChart(s, t), tools)));
+  if (weeks) cards.push(weeks);
+  const rows = [];
+  while (cards.length) rows.push(cards.splice(0, 2));
+  view.replaceChildren(
+    el("section", { class: "card trendsum" }, el("h3", { text: asked === "90" ? "Last 90 days" : TREND_RANGES.find(([k]) => k === asked)[1] }),
+      t.summary.length ? el("dl", {}, t.summary.map((x) => el("div", {}, el("dt", { text: x.name }), el("dd", { text: x.text }))))
+        : el("p", { class: "note", text: `Needs ${t.need} rides to show changes` })),
+    ...rows.map((r) => el("div", { class: `trendrow n${r.length}` }, r)),
+    el("p", { class: "note", text: `Rides under ${min} only count toward riding per week.` }));
+}
+
+function trendCard(s, chart, tools) {
+  return el("section", { class: "card trend" }, el("header", {},
+    el("div", { class: "tt" }, el("h3", { text: s.title }), s.sub ? el("p", { class: "isub", text: s.sub }) : null), tools,
+    el("div", { class: "tv" }, el("div", { class: "num" }, s.value ?? "—", !s.value ? null : el("span", { class: "unit", text: s.unit })), el("p", { class: "isub", text: s.status }))),
+    s.lines?.length > 1 && s.rides.length ? el("div", { class: "tkeys" }, s.lines.map((l) => el("span", {}, el("i", { style: `background:${figureColor(l.color)}` }), `${l.name}, ${s.unit}`))) : null,
+  chart);
+}
+
+// One dot per ride and the trend line. Hover or arrow keys read a ride out, a click opens it.
+function trendChart(s, t, height = 170) {
+  const box = el("div", { class: "chart" });
+  if (!s.rides.length) { box.append(el("div", { class: "empty", text: "No data in these dates." })); return box; }
+  const draw = () => {
+    const W = Math.max(240, box.clientWidth || 400), H = height, m = { l: 36, r: 6, t: 8, b: 24 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b, { lo, hi, step } = s.axis;
+    const x = (at) => m.l + 6 + (t.to > t.from ? (at - t.from) / (t.to - t.from) : 0.5) * (iw - 12);
+    const y = (v) => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `${s.title}: ${s.rides.length} rides, ${s.status}` });
+    for (let v = lo; v <= hi; v += step) {
+      g.append(svg("line", { class: "gridline", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
+      const n = svg("text", { class: "tick", x: m.l - 6, y: y(v) + 4, "text-anchor": "end" });
+      n.textContent = num(v, step < 1 ? 1 : 0);
+      g.append(n);
+    }
+    const long = t.to - t.from > 300 * 86400, days = (t.to - t.from) / 86400;
+    const n = days < 3 ? 1 : Math.max(2, Math.min(5, Math.floor(iw / 90)));
+    for (let i = 0; i < n; i++) {
+      const at = n === 1 ? t.from : t.from + ((t.to - t.from) * i) / (n - 1);
+      const d = svg("text", { class: "tick", x: x(n === 1 ? (t.from + t.to) / 2 : at), y: H - 6, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" });
+      d.textContent = long ? new Date(at * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : shortDate.format(new Date(at * 1000));
+      g.append(d);
+    }
+    for (const line of s.lines) {
+      line.dots.forEach((v, i) => {
+        const c = svg("circle", { class: "tdot", cx: x(s.rides[i].t), cy: y(v), r: 3.2 });
+        c.style.fill = figureColor(line.color);
+        g.append(c);
+      });
+      if (!line.line.length) continue;
+      const l = svg("polyline", { class: "line", points: line.line.map((v, i) => `${x(s.rides[i].t)},${y(v)}`).join(" ") });
+      l.style.stroke = figureColor(line.color);
+      g.append(l);
+    }
+    const rings = s.lines.map(() => svg("circle", { r: 6, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, visibility: "hidden" }));
+    const hit = svg("rect", { class: "hit", x: m.l, y: m.t, width: iw, height: ih, tabindex: 0, "aria-label": `${s.title}: arrow keys pick a ride, Enter opens it` });
+    g.append(...rings, hit);
+    let at = s.rides.length - 1;
+    const show = (i) => {
+      at = i;
+      const p = s.rides[i], r = g.getBoundingClientRect(), k = r.width / W;
+      rings.forEach((c, j) => { c.setAttribute("cx", x(p.t)); c.setAttribute("cy", y(s.lines[j].dots[i])); c.setAttribute("visibility", "visible"); });
+      const top = Math.min(...s.lines.map((l) => y(l.dots[i])));
+      showTip({ clientX: r.left + x(p.t) * k, clientY: r.top + (top - 6) * k }, [[p.text, when(new Date(p.t * 1000).toISOString())]]);
+    };
+    const near = (e) => {
+      const r = g.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
+      let best = 0, d = Infinity;
+      for (const l of s.lines) l.dots.forEach((v, i) => { const q = Math.hypot(x(s.rides[i].t) - px, y(v) - py); if (q < d) { d = q; best = i; } });
+      return best;
+    };
+    const open = (i) => { hideTip(); location.hash = `#/ride/${s.rides[i].id}`; };
+    const hide = () => { for (const r of rings) r.setAttribute("visibility", "hidden"); hideTip(); };
+    hit.addEventListener("pointermove", (e) => show(near(e)));
+    hit.addEventListener("click", (e) => open(near(e)));
+    hit.addEventListener("focus", () => show(at));
+    hit.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") show(Math.max(0, at - 1));
+      if (e.key === "ArrowRight") show(Math.min(s.rides.length - 1, at + 1));
+      if (e.key === "Enter") open(at);
+    });
+    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("blur", hide);
+    hit.style.cursor = "pointer";
+    box.replaceChildren(g);
+  };
+  requestAnimationFrame(draw);
+  new ResizeObserver(() => draw()).observe(box);
+  return box;
 }
 
 // ---------- what's collected ----------
@@ -1609,14 +1811,14 @@ async function renderData() {
 }
 
 // ---------- router ----------
-const TITLES = { overview: "Overview", rides: "Rides", data: "What the bike records", suspension: "Suspension" };
+const TITLES = { overview: "Overview", rides: "Rides", trends: "Trends", data: "What the bike records", suspension: "Suspension" };
 let lastGood = null; // the route last drawn without an error, and when
 async function render() {
   hideTip();
   const hash = location.hash || "#/";
   const isRide = hash.startsWith("#/ride/");
   const viewName = isRide ? "rides" : hash.startsWith("#/rides") ? "rides" : hash.startsWith("#/data") ? "data"
-    : hash.startsWith("#/suspension") ? "suspension" : "overview";
+    : hash.startsWith("#/trends") ? "trends" : hash.startsWith("#/suspension") ? "suspension" : "overview";
   for (const a of document.querySelectorAll(".nav a")) {
     if (a.dataset.view === viewName) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -1641,6 +1843,7 @@ async function render() {
     const m = hash.match(/^#\/ride\/(\d+)/);
     if (m) await renderRide(m[1]);
     else if (viewName === "rides") await renderRides();
+    else if (viewName === "trends") await renderTrends();
     else if (viewName === "data") await renderData();
     else if (viewName === "suspension") await renderSuspension();
     else await renderOverview();

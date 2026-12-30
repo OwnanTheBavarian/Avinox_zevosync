@@ -181,21 +181,48 @@ type `0xC0`:
 | `04` | block number (u32) and up to 256 bytes of the file |
 | `03` | MD5 of the whole file |
 
+The bike sends a few blocks, then waits until the phone acknowledges the highest
+block number up to which it has them all. Acknowledging more often makes the
+download faster; Avinox Ride does it about every 100 ms.
+
 Ride times come from the bike's own clock, which can be wrong. Avinox Ride sets
 it on each connection (`00/4a`); ZevoSync does not.
 
-Avinox Ride also sends the account e-mail in plain text (`07/45`). Do not
-publish captures of its traffic.
+On every connection Avinox Ride also sends `07/45` to `0x05`, and repeats it
+until the bike answers `00 01`. ZevoSync does not send it. The payload is two
+strings, each with its length in one byte in front:
+
+| Part | Content |
+|------|---------|
+| first | a 16-character ID, letters and digits; where it comes from is not known |
+| second | the account e-mail in plain text |
+
+DJI's Osmo cameras pair with the same message, where `00 01` means already
+paired.
+
+A new device needs this message to stay paired. On an Amflow PX, found by
+[tenteb](https://github.com/Pr0zak/zevosync/issues/8) with an ESP32:
+
+| Sent after pairing | The bike |
+|--------------------|----------|
+| the ID that Avinox Ride sends on the owner's phone | answers `00 01`, and the pairing stays |
+| a random ID | disconnects at once, and the pairing is gone |
+| no `07/45` | disconnects after 39 seconds, and the pairing is gone |
+
+Not known: how the bike learns a new ID, and whether it keeps more than one. Do
+not publish captures of this traffic: they hold the ID and the e-mail.
 
 ## 4. Ride file
 
-A 251-byte header, then about one sample per second. All little-endian.
+A header, then about one sample per second. All little-endian. The header is
+251 bytes long in versions 8 and 9 and 163 bytes in version 6.
 
 ### Header
 
 | Offset | Type | Meaning |
 |--------|------|---------|
 | 0x00 | u32 | always `0xA5A5A5A5` |
+| 0x04 | u8 | file version |
 | 0x06 | u32 | ride number |
 | 0x0A | u32 | start (Unix time) |
 | 0x0E | u32 | end (Unix time) |
@@ -205,7 +232,7 @@ A 251-byte header, then about one sample per second. All little-endian.
 
 ### Samples
 
-Each sample is `0x02EB` (u16), the message length (u16), a protobuf message and
+Each sample is `0x02EB` or `0x00EB` (u16), the message length (u16), a protobuf message and
 2 more bytes that the length does not include. Read to the end of the file; the
 number of samples can differ by one from the expected count. A missing field
 means no value, not 0.
@@ -231,7 +258,7 @@ means no value, not 0.
 | 41 | temperature, °C; −99900 means none | 100 |
 | 42 | pressure | 100 |
 | 51 | heart rate | |
-| 52 | rider energy, kJ | 1000 |
+| 52 | rider energy, kJ; a counter that can carry on from the ride before, so take the first value off | 1000 |
 | 71 | battery % | |
 | 72 | time (Unix time) | |
 | 73 | odometer, km | 1000 |
@@ -239,6 +266,29 @@ means no value, not 0.
 
 Read latitude and longitude as 64-bit integers first. A JavaScript Number loses
 digits.
+
+### Merged rides
+
+Merging rides in Avinox Ride writes one more ride file to its folder on the
+phone. The original files stay. The merged file holds the samples of all its
+rides in order, with their original times and no samples for the pause between
+them. It differs from the originals in these places:
+
+| Where | Merged file |
+|-------|-------------|
+| file name | the ride number is negative: minus the time of the merge, in Unix milliseconds |
+| header, ride number | the lowest 32 bits of that negative number |
+| header, start and end | start of the first ride, end of the last |
+| field 5 | always 8; not in the originals |
+| field 23, distance | keeps counting from the ride before |
+| field 52, rider energy | each ride's values are added to the last value of the ride before, including energy the counter carried over, so take each ride's first value off separately |
+| field 75, event | 3 on the last sample of each ride but the last one, where the original has 2 |
+
+The numbers of the original rides are not in the file. Their samples have the
+same times, so they can be found by time.
+
+The bike does not have the merged ride, so it cannot be downloaded over
+Bluetooth.
 
 ## 5. Controls
 
@@ -263,7 +313,7 @@ answer after waking, and to go silent after power off.
 |------|---------------|
 | `57/09` bytes 25–28 | bits 5 and 17 have always been on |
 | `57/09` byte 61 | why it changes from 1 to 3 during a ride |
-| Walk assist | no flag found. It probably shows as 1 to 2 W of motor power with no rider power at 2 to 3 km/h |
+| Walk assist | no flag in the ride file; field 8 keeps the selected assist mode. It shows as a steady 3.7 to 3.9 km/h with motor power and torque, a cadence of about 10 and no rider power or torque. With the wheel off the ground the motor power is 2 to 3 W. Motor power without rider power alone is not enough: it also occurs at higher speeds while the gear changes. Not known for the live data |
 | `57/81 [13]` | Avinox Ride asks for it about once a second; the answer is four zero bytes, also while pedalling |
 | `57/03` | Avinox Ride can read assist mode, speed, power, cadence, torque, ride time, ride distance, total distance and gear from it; never seen |
 | `57/07 [32]` | Avinox Ride asks for it repeatedly; contains a number that was lower in a later reading |
@@ -276,7 +326,7 @@ answer after waking, and to go silent after power off.
 
 | Route | Result |
 |-------|--------|
-| Avinox Ride's files on the phone | same ride files, but Android blocks other apps from the folder |
+| Avinox Ride's files on the phone | same ride files, plus rides merged in the app, but Android blocks other apps from the folder |
 | Avinox cloud | requests need a key from inside the app; not used |
 | Avinox Ride's logs | encrypted |
 | Export from Avinox Ride | none; it syncs to Strava and Komoot |

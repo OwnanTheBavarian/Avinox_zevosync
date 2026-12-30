@@ -130,4 +130,29 @@ class SyncStateTest {
         assertFalse(shouldOfferPowerOn("bike: off", bikeOn = true))
         assertFalse(shouldOfferPowerOn("bike: nothing new", bikeOn = false))
     }
+
+    @Test fun stopping_shows_until_the_sync_ends() {
+        val tracker = SyncTracker()
+        assertFalse(tracker.stopping()) // nothing to cancel
+        tracker.enqueue()
+        assertTrue(tracker.stopping())
+        assertFalse(tracker.stopping())
+        tracker.start(fromEnqueue = true)
+        tracker.progress("Downloading ride 12 (45%)…")
+        assertEquals("Canceling…", tracker.state.value.message)
+        assertTrue(tracker.state.value.stopping)
+        tracker.finish("bike: canceled")
+        assertFalse(tracker.state.value.stopping)
+        tracker.enqueue()
+        assertFalse(tracker.state.value.stopping)
+    }
+
+    @Test fun a_canceled_sync_reads_as_such() {
+        assertEquals("Sync canceled", shortResult("10:15 — bike: canceled"))
+        assertEquals("1 new ride saved", shortResult("10:15 — bike: canceled, 1 ride downloaded"))
+        assertEquals(2, uploadedCount("bike: canceled, 2 rides downloaded"))
+        assertEquals(1, uploadedCount("bike: 1 of 3 rides downloaded"))
+        assertFalse(isUpToDate("bike: canceled"))
+        assertTrue(isBikeNonError("bike: canceled"))
+    }
 }

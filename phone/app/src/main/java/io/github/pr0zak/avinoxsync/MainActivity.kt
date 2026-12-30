@@ -236,7 +236,7 @@ private fun AppNav(openRide: Int? = null, onOpened: () -> Unit = {}) {
                 }
                 Tab.RIDES -> Box(Modifier.fillMaxSize().statusBarsPadding()) { RidesScreen(m, onRide = { push("ride:$it") }) }
                 Tab.BIKE -> Box(Modifier.fillMaxSize().statusBarsPadding()) { BikeScreen(m, onLive = { push("live") }, onSuspension = { push("suspension") }, onBikeData = { push("bikedata") }) }
-                Tab.SETTINGS -> Box(Modifier.fillMaxSize()) { SettingsScreen() }
+                Tab.SETTINGS -> Box(Modifier.fillMaxSize()) { SettingsScreen(shown = pager.settledPage == Tab.SETTINGS.ordinal) }
             }
         }
     }

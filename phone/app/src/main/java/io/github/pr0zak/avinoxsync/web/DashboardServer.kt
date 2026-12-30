@@ -106,6 +106,16 @@ class DashboardServer(
                     val id = call.parameters["id"]?.toLongOrNull()
                     api(call) { a -> id?.let { a.ride(it) } }
                 }
+                get("/api/rides/{id}/insights") {
+                    val id = call.parameters["id"]?.toLongOrNull()
+                    val metric = call.request.queryParameters["units"] == "km"
+                    api(call) { a -> id?.let { a.insights(it, metric) } }
+                }
+                get("/api/trends") {
+                    val range = call.request.queryParameters["range"].takeIf { it in setOf("90", "year") } ?: "all"
+                    val metric = call.request.queryParameters["units"] == "km"
+                    api(call) { it.trends(range, metric) }
+                }
                 get("/api/latest") { api(call) { it.latest(Prefs(context)) } }
                 get("/api/hr-zones") { api(call) { hrZones() } }
                 get("/api/fields") { api(call) { fields() } }
@@ -346,7 +356,7 @@ class DashboardServer(
 
     private suspend fun hrZones(): JSONObject {
         val prefs = Prefs(context)
-        val rows = LocalStore(context).db.rides().rides()
+        val rows = LocalApi(context).rows()
         val observed = LocalApi(context).observedMaxHr()
         val max = prefs.hrMax.takeIf { it > 0 } ?: observed
         val o = JSONObject().put("hr_max", max ?: JSONObject.NULL)
@@ -368,7 +378,7 @@ class DashboardServer(
     }
 
     private suspend fun fields(): JSONObject {
-        val rows = LocalStore(context).db.rides().rides()
+        val rows = LocalApi(context).rows()
         val total = rows.sumOf { it.storedCount.toLong() }
         val per = rows.map { runCatching { JSONObject(it.fieldCounts) }.getOrDefault(JSONObject()) }
         val out = JSONArray()

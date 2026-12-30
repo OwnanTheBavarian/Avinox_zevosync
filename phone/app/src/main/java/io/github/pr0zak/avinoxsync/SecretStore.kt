@@ -83,6 +83,8 @@ class SecretStore(context: Context) {
 
         const val ANTHROPIC_KEY = "anthropic_api_key"
         const val HEALTH_TOKEN = "health_token"
+        /** The webhook ID Home Assistant gave this phone; whoever has it can write to the bike's sensors. */
+        const val HA_WEBHOOK = "home_assistant_webhook"
         /** Names before app 0.14, moved on first read. */
         private val OLD_NAMES = mapOf(HEALTH_TOKEN to "myvitals_token")
         const val DASHBOARD_PASSCODE = "dashboard_passcode"

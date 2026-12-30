@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
@@ -421,7 +423,7 @@ private fun ActionRow(m: BikeModel, onSuspension: () -> Unit) {
                 .background(if (primary) c.accent else c.panel2)
                 .then(if (primary) Modifier else Modifier.border(1.dp, c.line, RoundedCornerShape(14.dp)))
                 .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Sync now") { m.onSyncTap() }
-                .padding(horizontal = 10.dp),
+                .padding(start = 10.dp, end = if (syncing && !m.syncStatus.stopping) 0.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -430,9 +432,16 @@ private fun ActionRow(m: BikeModel, onSuspension: () -> Unit) {
             else Icon(Icons.Filled.Sync, null, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (syncing) (m.busy ?: "Syncing…") else "Sync now", color = fg, fontSize = 14.sp,
+                if (!syncing) "Sync now" else if (m.syncStatus.stopping) SyncTracker.STOPPING else "Syncing…", color = fg, fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (syncing && !m.syncStatus.stopping) {
+                Box(
+                    Modifier.width(40.dp).fillMaxHeight().clickable(role = Role.Button) { SyncState.cancel() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Close, "Cancel sync", tint = fg, modifier = Modifier.size(20.dp)) }
+            }
         }
         PowerKey(
             state = st?.reach,
@@ -549,12 +558,13 @@ private fun SyncLine(m: BikeModel) {
     val isOff = bikeMsg == "bike: off"
     val isAway = bikeMsg == "bike: not nearby"
     val isUnchecked = bikeMsg == "bike: not checked"
+    val isCanceled = bikeMsg == "bike: canceled"
     val isFailed = full.contains("Error") || full.contains("Could not") || full.contains("failed") ||
         listOf("bluetooth permission needed", "bluetooth is off",
             "bike: no paired bike", "bike: busy").any { msg.contains(it, ignoreCase = true) } ||
         (bikeMsg != null && !isBikeNonError(bikeMsg))
     // Only the bike's state to report: no new rides and no failure.
-    val bikeStateOnly = (isOff || isAway || isUnchecked) && !isFailed && uploadedCount(msg) == 0
+    val bikeStateOnly = (isOff || isAway || isUnchecked || isCanceled) && !isFailed && uploadedCount(msg) == 0
     // The previous check saw the bike off, but the live connection confirms it is on now.
     val bikeOnNow = bikeOn && bikeStateOnly
     val dot = when {
@@ -572,6 +582,7 @@ private fun SyncLine(m: BikeModel) {
         when {
             at == 0L -> {}
             bikeOnNow -> add("ready to sync")
+            isCanceled -> add(ago(at, m.now))
             bikeStateOnly || isFailed -> add("checked ${ago(at, m.now)}")
             else -> add("synced ${ago(at, m.now)}")
         }
@@ -625,10 +636,11 @@ private fun LastRideCard(r: JSONObject, track: List<Pair<Double, Double>>, onAll
                     val secs = r.intOrNull("moving_time_s")
                     val ft = r.doubleOrNull("ascent_m")?.let { Units.elev(it).toInt() }
                     val b0 = r.intOrNull("battery_start"); val b1 = r.intOrNull("battery_end")
+                    val used = r.intOrNull("battery_used_pct") ?: if (b0 != null && b1 != null) b0 - b1 else null
                     MiniStat(secs?.let { hmm(it) } ?: "—", "moving", Modifier.weight(1f))
                     MiniStat(ft?.let { "%,d".format(it) } ?: "—", "${Units.elevUnit} up", Modifier.weight(1f))
                     MiniStat(
-                        if (b0 != null && b1 != null) (if (b1 > b0) "+${b1 - b0}" else "−${b0 - b1}") else "—", "% batt", Modifier.weight(1f),
+                        used?.let { if (it < 0) "+${-it}" else "−$it" } ?: "—", "% batt", Modifier.weight(1f),
                         color = if (b1 != null && b1 <= 20) c.crit else c.ink,
                     )
                 }

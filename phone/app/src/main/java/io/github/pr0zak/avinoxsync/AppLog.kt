@@ -82,14 +82,16 @@ object AppLog {
             appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Rides on the phone: ${runCatching { io.github.pr0zak.avinoxsync.store.LocalStore(context).count() }.getOrDefault(-1)}")
             appendLine("Health server set: ${if (prefs.healthUrl.isNotBlank()) "yes" else "no"}")
+            appendLine("Home Assistant connected: ${if (io.github.pr0zak.avinoxsync.integrations.HomeAssistant.connected(context)) "yes" else "no"}")
             appendLine("Last sync: ${prefs.lastResult.substringAfter(" — ")}")
             appendLine("Times count from the start of each session (h:mm:ss).")
             appendLine("----")
         }
-        val urls = listOf(prefs.healthUrl).filter { it.isNotBlank() }
+        val urls = listOf(prefs.healthUrl, prefs.haUrl).filter { it.isNotBlank() }
         val exact = serials + urls + urls.mapNotNull { hostOf(it) } + listOf(
             secrets.get(SecretStore.ANTHROPIC_KEY).orEmpty(),
             secrets.get(SecretStore.HEALTH_TOKEN).orEmpty(),
+            secrets.get(SecretStore.HA_WEBHOOK).orEmpty(),
             // A bike can have a name of its owner's choice.
             runCatching { BikeBle.bondedBike(context)?.name }.getOrNull().orEmpty(),
         )
@@ -194,15 +196,26 @@ object AppLog {
     }
 
     /** Opens the phone's share sheet with [text] as a file; false when it could not be opened. */
-    fun share(context: Context, title: String, name: String, text: String): Boolean = try {
+    fun share(context: Context, title: String, name: String, text: String): Boolean =
+        shareFile(context, title, "$name.txt", "text/plain", text.toByteArray())
+
+    /** Opens the phone's share sheet with a file; false when it could not be opened. */
+    fun shareFile(context: Context, title: String, name: String, type: String, data: ByteArray): Boolean =
+        shareFiles(context, title, type, listOf(name to data))
+
+    /** Opens the phone's share sheet with files (name, content); false when it could not be opened. */
+    fun shareFiles(context: Context, title: String, type: String, files: List<Pair<String, ByteArray>>): Boolean = try {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        val f = File(dir, "$name.txt")
-        f.writeText(text)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("text/plain")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, name)
+        // A ride file holds a route, so earlier ones are removed; a recent one may still be being read by the other app.
+        val hourAgo = System.currentTimeMillis() - 3_600_000
+        dir.listFiles { old -> old.extension == "proto" && old.lastModified() < hourAgo }?.forEach { it.delete() }
+        val uris = files.map { (name, data) ->
+            FileProvider.getUriForFile(context, "${context.packageName}.files", File(dir, name).apply { writeBytes(data) })
+        }
+        val send = (if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris)))
+            .setType(type)
+            .putExtra(Intent.EXTRA_SUBJECT, files[0].first)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

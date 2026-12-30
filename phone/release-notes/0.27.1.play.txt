@@ -1,0 +1,1 @@
+Fixed: importing a zip from Avinox Ride Explorer with a merged ride could replace one of your rides and count part of the distance twice. If you imported such a zip before, import it again to put the ride back.

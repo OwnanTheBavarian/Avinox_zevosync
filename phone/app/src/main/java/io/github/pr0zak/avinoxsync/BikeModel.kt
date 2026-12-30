@@ -69,6 +69,7 @@ class BikeModel internal constructor(
     /** Lat/lon of the newest ride, for the mini route on Home. */
     var lastTrack by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
     private var lastTrackId = -1
+    private var lastTrackParts = 0
     var suspension by mutableStateOf<SuspensionSummary?>(null)
     internal var btTick by mutableIntStateOf(0)
     internal var watchKey by mutableIntStateOf(0)
@@ -103,11 +104,14 @@ class BikeModel internal constructor(
         if (all != null) rides = all
         ridesLoaded = true
         val newest = rides?.firstOrNull()?.optInt("id", -1) ?: -1
-        if (newest >= 0 && newest != lastTrackId) {
+        // A merged ride keeps its first part's id, so the number of parts counts too.
+        val parts = rides?.firstOrNull()?.optJSONArray("merged")?.length() ?: 0
+        if (newest >= 0 && (newest != lastTrackId || parts != lastTrackParts)) {
             val t = Syncer.fetchRide(context, newest)?.optJSONArray("track")
             if (t != null) {
                 lastTrack = parseTrack(t)
                 lastTrackId = newest
+                lastTrackParts = parts
             }
         }
     }
@@ -266,7 +270,7 @@ class BikeModel internal constructor(
         rides.orEmpty().forEach { r ->
             if (r.isNull("battery_start") || r.isNull("battery_end")) return@forEach
             val d = r.optDouble("distance_km", 0.0)
-            val u = r.getInt("battery_start") - r.getInt("battery_end")
+            val u = r.intOrNull("battery_used_pct") ?: (r.getInt("battery_start") - r.getInt("battery_end"))
             if (d >= Units.KM_PER_MI && u > 0) { used += u; km += d }
         }
         return if (km >= 5 * Units.KM_PER_MI && used > 0) Units.perDist(used / km) else null
@@ -361,7 +365,10 @@ fun rememberBikeModel(active: Boolean, snack: SnackbarHostState): BikeModel {
                 m.prefs.lastLiveBattery = it.batteryPct; m.prefs.lastLiveAt = it.at
                 if (redraw) SyncWidget.refresh(context)
                 // Whether a charge is finished depends on the limit.
-                if (st.complete) ChargeNotice.onLive(context, it)
+                if (st.complete) {
+                    ChargeNotice.onLive(context, it)
+                    io.github.pr0zak.avinoxsync.integrations.HomeAssistant.onLive(context, it)
+                }
             }
         } }
     }
@@ -448,9 +455,9 @@ fun bikePart(msg: String): String? =
         else -> b
     }
 
-/** New rides in a sync result: the bike's "N of M ride(s) downloaded". */
+/** New rides in a sync result: the bike's "N of M ride(s) downloaded" or "canceled, N ride(s) downloaded". */
 fun uploadedCount(msg: String): Int =
-    Regex("bike: (\\d+) of").find(msg)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    Regex("bike: (?:canceled, (\\d+)|(\\d+) of)").find(msg)?.groupValues?.drop(1)?.firstNotNullOfOrNull { it.toIntOrNull() } ?: 0
 
 /** True when the phone part of a sync result (everything but "bike: …") reports a failure. */
 fun phoneFailed(msg: String): Boolean {
@@ -473,6 +480,7 @@ fun shortResult(full: String, bikeOn: Boolean = false): String {
         if (bikeMsg == "bike: not nearby") return if (bikeOn) "Bike connected" else "Bike not nearby"
         if (bikeMsg == "bike: not checked") return if (bikeOn) "Bike connected" else "Bike not checked"
         if (bikeMsg == "bike: busy") return "Bike busy"
+        if (bikeMsg == "bike: canceled") return "Sync canceled"
     }
     val done = "saved"
     return when {
@@ -496,7 +504,7 @@ fun isUpToDate(msg: String): Boolean {
 /** Bike results that are states, not errors: off, not nearby, not checked, nothing new, live battery, skipped, "N new", "N of M". */
 fun isBikeNonError(bike: String): Boolean =
     bike in setOf("bike: off", "bike: not nearby", "bike: not checked", "bike: downloads off", "bike: live battery reading") ||
-        bike.startsWith("bike: nothing new") || bike.startsWith("bike: skipped") ||
+        bike.startsWith("bike: nothing new") || bike.startsWith("bike: skipped") || bike.startsWith("bike: canceled") ||
         Regex("bike: [1-9]\\d* (new|of \\d+).*").matches(bike)
 
 /** The last log line as a user-facing result, or [fallback] when it is missing or holds a hex dump. */

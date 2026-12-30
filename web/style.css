@@ -330,6 +330,49 @@ table.ridetbl tr.msub td.mname { font: 600 13px var(--f-body); }
 .u-axis { color: var(--mute); }
 .u-cursor-x { border-right: 1px solid var(--ink) !important; opacity: .55; }
 
+/* Ride insights: up to three points side by side. */
+.insights { margin-top: var(--gap); }
+.insights h3, .trend h3, .trendsum h3 { margin: 0; }
+.isub { font-size: 13px; color: var(--ink2); margin: 2px 0 0; }
+.insightcols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 8px -8px -6px; }
+.insight { display: flex; flex-direction: column; text-align: left; background: none; border: 0; border-left: 1px solid var(--line); padding: 8px 16px 10px; color: var(--ink); font: inherit; cursor: pointer; min-width: 0; }
+.insight:first-child { border-left: 0; padding-left: 8px; }
+.insight:hover, .insight[aria-pressed="true"] { background: var(--panel2); }
+.insight[aria-pressed="true"] { box-shadow: inset 0 2px var(--accent); }
+.insight:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.insight > b { font: 600 15px/1.3 var(--f-body); }
+.insight .note { margin-top: 2px; }
+.band { position: relative; height: 6px; border-radius: 3px; background: var(--line); margin: 16px 0 10px; }
+.band i { position: absolute; }
+.band .usual { top: 0; bottom: 0; border-radius: 3px; background: var(--mute); opacity: .75; }
+.band .this { top: -5px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; box-shadow: 0 0 0 2px var(--panel); }
+.keys { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--ink2); }
+.keys .key { margin-right: 6px; border-radius: 2px; }
+.ibars { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content; gap: 6px 12px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--ink2); }
+.ibars .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.ibars i { display: block; height: 100%; border-radius: 4px; }
+.ibars .num { font-size: 17px; font-weight: 600; color: var(--ink); text-align: right; }
+.isplit { display: flex; gap: 2px; height: 8px; margin: 14px 0 8px; border-radius: 4px; overflow: hidden; }
+.stack .tr.on .n, .stack .tr.on .n span { color: var(--accent) !important; }
+
+/* Trends */
+.trendsum { margin-top: var(--gap); }
+.trendsum dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 48px; margin: 8px 0 0; font-size: 14px; }
+.trendsum dl > div { display: flex; gap: 14px; justify-content: space-between; }
+.trendsum dd { margin: 0; color: var(--ink2); white-space: nowrap; }
+.trendrow { display: grid; gap: var(--gap); margin-top: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.trendrow.n1 { grid-template-columns: minmax(0, 1fr); }
+.trendrow > *, .trendslot > * { margin-top: 0; }
+.trendslot { display: grid; min-width: 0; }
+.trend > header { flex-wrap: nowrap; align-items: flex-start; min-height: 50px; }
+.trend .tt { flex: 1; min-width: 0; }
+.trend .tv { text-align: right; flex: none; }
+.trend .tv .num { font-size: 24px; font-weight: 600; line-height: 1; }
+.trend .pills { flex-wrap: nowrap; margin: -3px 8px 0 0; }
+.trend .tkeys { display: flex; gap: 16px; font-size: 13px; color: var(--ink2); margin: 0 0 6px; }
+.trend .tkeys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.chart .tdot { fill-opacity: .5; }
+
 @media (max-width: 1180px) {
   .row1 { grid-template-columns: 1fr; }
   .row2 { grid-template-columns: 1fr; }
@@ -352,6 +395,16 @@ table.ridetbl tr.msub td.mname { font: 600 13px var(--f-body); }
   .ctrls { padding: 0; }
   .main { padding: 16px 16px 40px; }
   .mobile-foot { display: block !important; }
+}
+@media (max-width: 760px) {
+  .trendrow { grid-template-columns: minmax(0, 1fr); }
+  .insightcols { grid-auto-flow: row; }
+  .insight, .insight:first-child { border-left: 0; border-top: 1px solid var(--line); padding: 12px 8px; }
+  .insight:first-child { border-top: 0; }
+  .trendsum dl { grid-template-columns: minmax(0, 1fr); }
+  .trend > header { flex-wrap: wrap; }
+  .trend .pills { order: 3; }
+  .trend > header:has(.pills)::after { content: ""; flex-basis: 100%; order: 2; }
 }
 @media (max-width: 640px) {
   .row2 { grid-template-columns: 1fr; }

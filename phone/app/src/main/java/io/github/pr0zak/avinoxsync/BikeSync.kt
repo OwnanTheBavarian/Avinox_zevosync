@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -18,7 +19,7 @@ object BikeSync {
     private const val MAX_MANUAL = 100         // Sync now: everything new
     // A ride that fails this many runs in a row is left alone (e.g. one the
     // bike lists but no longer stores).
-    private const val GIVE_UP_AFTER = 3
+    internal const val GIVE_UP_AFTER = 3
     // Avinox Ride shares the Bluetooth link; stay away while it is in use.
     private const val AVINOX_QUIET_MS = 2 * 60_000L
 
@@ -26,14 +27,24 @@ object BikeSync {
     // One Bluetooth session at a time (worker, Sync now).
     private val lock = kotlinx.coroutines.sync.Mutex()
 
-    data class SyncResult(val message: String, val got: Int = 0, val failed: Int = 0)
-
-    suspend fun run(context: Context, manual: Boolean = false, onStatus: ((String) -> Unit)? = null): SyncResult? = withContext(Dispatchers.IO) {
-        if (!lock.tryLock()) return@withContext null
-        try { runLocked(context, manual, onStatus) } finally { lock.unlock() }
+    /** The result of a run the user cancelled after [n] rides were saved. */
+    fun canceled(context: Context, n: Int): SyncResult {
+        val r = SyncResult(if (n == 0) "bike: canceled" else "bike: canceled, $n ${if (n == 1) "ride" else "rides"} downloaded", got = n)
+        Prefs(context).run {
+            lastBikeSyncAt = System.currentTimeMillis()
+            lastBikeResult = r.message
+        }
+        return r
     }
 
-    private suspend fun runLocked(context: Context, manual: Boolean, onStatus: ((String) -> Unit)?): SyncResult? {
+    data class SyncResult(val message: String, val got: Int = 0, val failed: Int = 0)
+
+    suspend fun run(context: Context, manual: Boolean = false, onStatus: ((String) -> Unit)? = null, onSaved: () -> Unit = {}): SyncResult? = withContext(Dispatchers.IO) {
+        if (!lock.tryLock()) return@withContext null
+        try { runLocked(context, manual, onStatus, onSaved) } finally { lock.unlock() }
+    }
+
+    private suspend fun runLocked(context: Context, manual: Boolean, onStatus: ((String) -> Unit)?, onSaved: () -> Unit): SyncResult? {
         val prefs = Prefs(context)
         if (!prefs.bikeDownloads) return null
         if (!BikeBle.hasPermission(context)) {
@@ -63,8 +74,14 @@ object BikeSync {
         val notSaved = HashSet<Long>()
         val r = BikeBle.fetchMissing(context, have, skip, if (manual) MAX_MANUAL else MAX_PER_RUN, onStatus) { d ->
             try {
-                store.ingest(d.data, "bike:${d.name}")
+                // A complete ride is saved and counted even when the sync is cancelled meanwhile.
+                withContext(NonCancellable) {
+                    store.ingest(d.data, "bike:${d.name}")
+                    onSaved()
+                }
                 true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: io.github.pr0zak.avinoxsync.ride.RideParser.FormatException) {
                 AppLog.w("ZevoSync", "bike ride ${d.ride} is not a ride file", e)
                 false
@@ -75,9 +92,15 @@ object BikeSync {
             }
         }
         // Feed live status seen during sync to the charging-complete detector.
-        r.live?.let { ChargeNotice.onLive(context, it) }
+        r.live?.let {
+            ChargeNotice.onLive(context, it)
+            io.github.pr0zak.avinoxsync.integrations.HomeAssistant.onLive(context, it)
+        }
         // Gaps in the bike's ride range: never ask for them again.
-        if (r.absent.isNotEmpty()) prefs.bikeGaveUp = prefs.bikeGaveUp + r.absent
+        if (r.absent.isNotEmpty()) {
+            prefs.bikeGaveUp = prefs.bikeGaveUp + r.absent
+            prefs.clearBikeFailures(r.absent)
+        }
         for (ride in r.failed) {
             if (ride in notSaved) continue
             if (prefs.bumpBikeFailure(ride) >= GIVE_UP_AFTER) prefs.bikeGaveUp = prefs.bikeGaveUp + ride

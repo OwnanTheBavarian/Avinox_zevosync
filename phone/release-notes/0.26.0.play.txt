@@ -1,0 +1,5 @@
+• Merge rides that belong together into one, and split them again
+• Ride insights: up to three points on each ride, compared with your earlier rides
+• Trends on the Rides tab: battery use, pedaling and motor power, heart rate and riding per week
+• Share one ride's file from the ride page
+• Fixed: pedaling energy was too high on some rides

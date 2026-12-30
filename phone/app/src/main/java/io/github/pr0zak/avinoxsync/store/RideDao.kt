@@ -17,6 +17,9 @@ interface RideDao {
     @Query("SELECT * FROM rides ORDER BY start DESC")
     suspend fun rides(): List<RideRow>
 
+    @Query("SELECT * FROM rides WHERE serial = :serial AND start >= :from AND `end` <= :to")
+    suspend fun ridesWithin(serial: String, from: Long, to: Long): List<RideRow>
+
     @Query("SELECT ride_id FROM rides")
     suspend fun rideIds(): List<Long>
 
@@ -34,6 +37,9 @@ interface RideDao {
 
     @Query("SELECT * FROM raw_files WHERE sha256 = :sha")
     suspend fun raw(sha: String): RawFileRow?
+
+    @Query("SELECT * FROM raw_files WHERE serial = :serial AND ride_id = :rideId")
+    suspend fun raws(serial: String, rideId: Long): List<RawFileRow>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertRaw(raw: RawFileRow)

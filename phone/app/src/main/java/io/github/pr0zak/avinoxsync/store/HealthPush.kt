@@ -19,13 +19,13 @@ import java.net.URL
  * Sends rides to a health server (POST /integrations/avinox/push): a
  * self-hosted health tracker that keys rides by the bike's ride number, so a
  * repeat replaces the ride there. Each ride is sent once, again when its
- * file changes.
+ * file changes or a newer parser changed how rides are summarized.
  */
 object HealthPush {
     data class Result(val pushed: Int, val failed: Int, val error: String? = null)
 
     const val LEDGER = "health_pushed"
-    private const val OLD_LEDGER = "myvitals_pushed" // before app 0.14 // meta: JSON object "serial:ride_id" → raw sha pushed, plus the address
+    private const val OLD_LEDGER = "myvitals_pushed" // before app 0.14 // meta: JSON object "serial:ride_id" → "raw sha:parser version" pushed, plus the address
     private const val URL_KEY = "_url"
 
     // One push run at a time (sync and "Send all rides"), so neither
@@ -35,16 +35,17 @@ object HealthPush {
     fun configured(prefs: Prefs) = prefs.healthUrl.isNotBlank()
 
     /** Push rides not pushed yet (or changed since); [all] pushes every ride again. */
-    suspend fun run(context: Context, all: Boolean = false): Result = withContext(Dispatchers.IO) {
-        lock.withLock { runLocked(context, all) }
+    suspend fun run(context: Context, all: Boolean = false, store: LocalStore = LocalStore(context)): Result = withContext(Dispatchers.IO) {
+        lock.withLock { runLocked(context, all, store) }
     }
 
-    private suspend fun runLocked(context: Context, all: Boolean): Result {
+    private suspend fun runLocked(context: Context, all: Boolean, store: LocalStore): Result {
         val prefs = Prefs(context)
         val base = prefs.healthUrl // read once: an edit mid-run does not split rides between hosts
         if (base.isBlank()) return Result(0, 0)
         if (!base.startsWith("http://") && !base.startsWith("https://")) return Result(0, 0, "The health server address must start with http:// or https://")
-        val store = LocalStore(context)
+        // "Send all rides" can run before the first sync after an update.
+        store.rebuildIfParserChanged()
         val dao = store.db.rides()
         // The sent list belongs to one health server address; a new address starts empty.
         val ledger = runCatching { JSONObject(dao.meta(LEDGER) ?: dao.meta(OLD_LEDGER) ?: "{}") }.getOrDefault(JSONObject())
@@ -54,7 +55,8 @@ object HealthPush {
         var failed = 0
         for (row in dao.rides().sortedBy { it.start }) {
             val k = "${row.serial}:${row.rideId}"
-            if (!all && ledger.optString(k) == row.rawSha256) continue
+            val version = "${row.rawSha256}:${row.parserVersion}"
+            if (!all && ledger.optString(k) == version) continue
             val payload = payload(store, row) ?: run { failed++; null } ?: continue
             val code = try {
                 post(base, token, payload.toString())
@@ -65,7 +67,7 @@ object HealthPush {
             }
             if (code in 200..299) {
                 pushed++
-                ledger.put(k, row.rawSha256)
+                ledger.put(k, version)
                 dao.putMeta(MetaRow(LEDGER, ledger.toString()))
             } else {
                 failed++

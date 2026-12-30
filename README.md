@@ -11,6 +11,10 @@ cadence, heart rate, battery). The app shows the rides, serves the same web
 dashboard to a browser on the same Wi-Fi, and backs everything up to a chosen
 folder, Google Drive included.
 
+It also [works with](#works-with) **[Home Assistant](https://github.com/Pr0zak/ha-avinox)**,
+to show the bike's battery, range and rides there, and **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/)**,
+a website that shows ride files in the browser.
+
 > Independent project. Not affiliated with, endorsed by or supported by DJI,
 > Avinox or any bike maker. "DJI" and "Avinox" are trademarks of their owners
 > and are used here only to say which bikes this works with.
@@ -29,9 +33,13 @@ folder, Google Drive included.
 | **Riding** | **Light and dark** | **Spacers and symptoms** |
 | <img src="docs/screenshots/phone-discharging.gif" width="240" alt="The live battery dropping while riding, its color fading from green to amber to red"> | <img src="docs/screenshots/phone-theme.gif" width="240" alt="Switching to the light theme, going through Rides, Bike and Settings, switching back to dark and returning to Home"> | <img src="docs/screenshots/phone-symptoms.gif" width="240" alt="Setting the fork's volume spacers, then picking the symptom Fork bottoms out too easily and applying its spacer change"> |
 
-| Home | Rides | Ride | Bike | Live ride | Suspension | Settings |
-|------|-------|------|------|-----------|------------|----------|
-| ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Live ride](docs/screenshots/phone-live.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
+| Home | Rides | Ride | Ride insights | Trends |
+|---|---|---|---|---|
+| ![Home](docs/screenshots/phone-home.png) | ![Rides](docs/screenshots/phone-rides.png) | ![Ride](docs/screenshots/phone-ride.png) | ![Ride insights](docs/screenshots/phone-insights.png) | ![Trends](docs/screenshots/phone-trends.png) |
+
+| Merging rides | Bike | Live ride | Suspension | Settings |
+|---|---|---|---|---|
+| ![Merging rides](docs/screenshots/phone-merge.png) | ![Bike](docs/screenshots/phone-bike.png) | ![Live ride](docs/screenshots/phone-live.png) | ![Suspension](docs/screenshots/phone-suspension.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
 The fork and shock pages, with each part's specifications and dials:
 
@@ -42,6 +50,7 @@ The dashboard, served from the phone to a desktop browser:
 
 ![Dashboard overview](docs/screenshots/web-overview.png)
 ![A ride on the dashboard](docs/screenshots/web-ride.png)
+![Trends on the dashboard](docs/screenshots/web-trends.png)
 ![Suspension setup on the dashboard](docs/screenshots/web-suspension.png)
 
 The screenshots use made-up demo rides: a placeholder serial and routes drawn
@@ -66,6 +75,12 @@ The dashboard address and passcode shown are examples.
   speed, assist mode, gear, heart-rate zone, elevation or battery drain,
   synced charts, assist time and battery use per
   stretch.
+- **Ride insights:** a card on each ride with up to three points compared with
+  earlier rides on the same bike, such as battery used for the distance and
+  climbing, pedaling and motor power on climbs, and slow pedaling on climbs.
+- **Trends:** battery used per mile or km, pedaling and motor power, average
+  and best 5-minute pedaling power, heart rate, and riding per week, for 90
+  days, this year or all time.
 - **Bike:** a drawing of the bike with the battery level and temperatures, the
   odometer, battery health, charge cycles, the bike's range estimate in each
   assist mode, the suspension setup, and power on and off.
@@ -77,10 +92,15 @@ The dashboard address and passcode shown are examples.
   with an Anthropic API key).
 - **Dashboard:** the web dashboard, served by the phone to a browser on the
   same Wi-Fi, behind a passcode.
+- **Merging:** rides recorded one after another, for example before and after a
+  break, can be shown as one ride and split again. The originals are kept.
 - **Backup:** a daily copy of all rides in a chosen folder, plus Export and
-  Import of all rides as one zip (with a GPX track per ride).
+  Import of all rides as one zip (with a GPX track per ride). Import also reads
+  the zip of [Avinox Ride Explorer](#works-with). One ride can be saved as a FIT file, and saved
+  or shared as the bike's own file.
 - **Integrations:** each ride can go to a health server (a self-hosted health
-  tracker) after a sync. Health Connect, Strava, Intervals.icu and a webhook are planned.
+  tracker) after a sync. [Home Assistant](#works-with) can show the bike's battery, range, charging,
+  odometer and the last ride as sensors. Health Connect, Strava, Intervals.icu and a webhook are planned.
 - **Diagnostics:** the app log, and a Debug data page (off by default) with the
   values in the bike's Bluetooth messages. Both can be saved as a file, copied as
   text or shared, without the serial number or locations.
@@ -90,6 +110,21 @@ integration is set up. Map tiles load from OpenStreetMap. Ask AI questions stay
 on the phone with Gemini Nano, or go to Anthropic with an API key. With Gemini
 Nano, Google's ML Kit sends Google usage data, not the questions
 ([privacy policy](docs/PRIVACY.md)).
+
+## Works with
+
+- **[Avinox (Unofficial) for Home Assistant](https://github.com/Pr0zak/ha-avinox):**
+  shows the bike in Home Assistant with its own device, a card and a dashboard with
+  charts per week. ZevoSync sends it the values after each sync. Its page says how
+  to install it. Without it, Home Assistant shows the bike under Mobile App with
+  fewer sensors.
+
+  <img src="docs/screenshots/home-assistant-card.png" width="320" alt="The bike's card in Home Assistant: battery, charging, range in each mode, the last ride and all rides">
+
+- **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/):**
+  an independent website that shows Avinox ride files in the browser. ZevoSync
+  imports its zip, and Save ride file on the ride page saves the `.proto` file it
+  reads. The file holds the exact route and the bike's serial number.
 
 ## Install
 
@@ -196,7 +231,7 @@ parser improves. The file format and the Bluetooth protocol notes are in
 
 - The `.proto` field map builds on
   [lucad87/avinox-setup-app](https://github.com/lucad87/avinox-setup-app) (MIT)
-  and the community "Avinox Ride Explorer" work.
+  and the community [Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/) work.
 - [uPlot](https://github.com/leeoniya/uPlot) (MIT),
   [Leaflet](https://leafletjs.com/) (BSD-2-Clause),
   [osmdroid](https://github.com/osmdroid/osmdroid) and [Ktor](https://ktor.io/) (Apache-2.0),

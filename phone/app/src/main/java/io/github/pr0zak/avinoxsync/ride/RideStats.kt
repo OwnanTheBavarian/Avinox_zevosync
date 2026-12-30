@@ -42,7 +42,8 @@ object RideStats {
         // Each sample stands for ~1 s; count moving seconds per assist level.
         val assist = sortedMapOf<String, Int>()
         for (s in moving) assist.merge(s.assist.toString(), 1, Int::plus)
-        val energy = Py.max(r.samples.map { it.riderEnergyKj }) ?: 0.0
+        // The bike's energy counter can carry on from the ride before, so only its rise counts.
+        val energy = (Py.max(r.samples.map { it.riderEnergyKj }) ?: 0.0) - (r.samples.firstOrNull()?.riderEnergyKj ?: 0.0)
         return RideSummary(
             distanceKm = r.distanceKm,
             ascentM = r.ascentM,

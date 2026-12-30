@@ -114,10 +114,28 @@ class Prefs(context: Context) {
 
     /** Counts a failed download of [ride]; returns the new count. */
     fun bumpBikeFailure(ride: Long): Int {
-        val n = sp.getInt("bike_fail_$ride", 0) + 1
-        sp.edit().putInt("bike_fail_$ride", n).apply()
+        val n = sp.getInt("$FAIL_KEY$ride", 0) + 1
+        sp.edit().putInt("$FAIL_KEY$ride", n).apply()
         return n
     }
+
+    /**
+     * After an update that reads more kinds of ride file: rides given up on because their file
+     * was refused are tried again. Rides the bike no longer stores stay given up.
+     */
+    fun retryRefusedRides(formats: Int) {
+        if (sp.getInt("ride_formats", 1) >= formats) return
+        val all = sp.all
+        val again = refusedRides(all, BikeSync.GIVE_UP_AFTER)
+        sp.edit().apply {
+            if (again.isNotEmpty()) putStringSet("bike_gave_up", (bikeGaveUp - again).map { it.toString() }.toSet())
+            all.keys.filter { it.startsWith(FAIL_KEY) }.forEach { remove(it) }
+            putInt("ride_formats", formats)
+        }.apply()
+    }
+
+    /** Forgets the failed downloads of [rides], which the bike no longer stores. */
+    fun clearBikeFailures(rides: Collection<Long>) = sp.edit().apply { rides.forEach { remove("$FAIL_KEY$it") } }.apply()
 
     /** Last live battery reading from the bike over Bluetooth, and when (epoch ms, 0 = never). */
     var lastLiveBattery: Int
@@ -155,6 +173,41 @@ class Prefs(context: Context) {
         get() = sp.getString("ai_engine", "") ?: ""
         set(v) = sp.edit().putString("ai_engine", v).apply()
 
+    /** Home Assistant's address; it is connected when SecretStore also has its webhook ID. */
+    var haUrl: String
+        get() = sp.getString("ha_url", "") ?: ""
+        set(v) = sp.edit().putString("ha_url", v).apply()
+
+    /** True when the values go to the Avinox plugin, false when through Mobile App. */
+    var haPlugin: Boolean
+        get() = sp.getBoolean("ha_plugin", false)
+        set(v) = sp.edit().putBoolean("ha_plugin", v).apply()
+
+    /** The sensors Home Assistant has from this phone (JSON: ID to definition). */
+    var haSensors: String
+        get() = sp.getString("ha_sensors", "{}") ?: "{}"
+        set(v) = sp.edit().putString("ha_sensors", v).apply()
+
+    /** The bike's last reading for Home Assistant (HomeAssistant.Reading as JSON). */
+    var haReading: String
+        get() = sp.getString("ha_reading", "") ?: ""
+        set(v) = sp.edit().putString("ha_reading", v).apply()
+
+    /** When values last reached Home Assistant (epoch ms), 0 = never. */
+    var haSentAt: Long
+        get() = sp.getLong("ha_sent_at", 0L)
+        set(v) = sp.edit().putLong("ha_sent_at", v).apply()
+
+    /** Why the last send to Home Assistant failed, or empty. */
+    var haError: String
+        get() = sp.getString("ha_error", "") ?: ""
+        set(v) = sp.edit().putString("ha_error", v).apply()
+
+    /** A random ID for this phone in Home Assistant, so connecting again does not add a second device. */
+    val haDeviceId: String
+        get() = sp.getString("ha_device_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { sp.edit().putString("ha_device_id", it).commit() }
+
     /** When the last sync finished (epoch ms), 0 = never. */
     var lastSyncAt: Long
         get() = sp.getLong("last_sync_at", 0L)
@@ -184,6 +237,13 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putLong("last_update_check", v).apply()
 
     companion object {
+        private const val FAIL_KEY = "bike_fail_"
+
+        /** Rides whose download failed [giveUpAfter] times or more, from the stored settings [all]. */
+        internal fun refusedRides(all: Map<String, *>, giveUpAfter: Int): Set<Long> =
+            all.filter { (k, v) -> k.startsWith(FAIL_KEY) && (v as? Int ?: 0) >= giveUpAfter }
+                .keys.mapNotNull { it.removePrefix(FAIL_KEY).toLongOrNull() }.toSet()
+
         /** Random ports come from here: above the well-known ones, below Linux's outgoing range (32768 up). */
         val RANDOM_PORTS = 10000..32767
     }

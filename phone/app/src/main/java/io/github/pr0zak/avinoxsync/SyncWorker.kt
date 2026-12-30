@@ -19,6 +19,11 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -45,17 +50,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     false
                 }
             }
-            var lastNotified = SyncState.state.value.message
-            val res = Syncer.run(applicationContext, manual = manual) { status ->
-                if (foregroundActive && status != lastNotified) {
-                    lastNotified = status
-                    runCatching {
-                        applicationContext.getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, notification(status))
+            val res = coroutineScope {
+                // The notification follows the shown state, so a cancel shows there at once.
+                val follow = if (!foregroundActive) null else launch {
+                    SyncState.state.filter { it.running }.map { it.message to it.stopping }.distinctUntilChanged().collect { (text, _) ->
+                        runCatching {
+                            applicationContext.getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification(text ?: SyncState.STARTING))
+                        }
                     }
                 }
+                try { Syncer.run(applicationContext, manual = manual) } finally { follow?.cancel() }
             }
-            if (!res.alreadyRunning) {
+            // Not after a cancel: the next sync does these.
+            if (!res.alreadyRunning && !SyncState.stop.requested) {
                 try {
                     Updater.dailyCheck(applicationContext)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -103,6 +111,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(open)
+            .apply {
+                if (!SyncState.state.value.stopping) addAction(
+                    0, "Cancel",
+                    PendingIntent.getBroadcast(
+                        applicationContext, OPEN_REQUEST_CODE, SyncWidget.cancelIntent(applicationContext),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+            }
             .build()
     }
 
@@ -123,7 +140,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             try {
-                WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
+                // Not KEEP: a sync that has just finished, or one Android stopped and will start again
+                // later, still counts, and the new one would be dropped while the app waits for it.
+                // No sync is running here: enqueue() above has checked that.
+                WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
             } catch (e: Exception) {
                 SyncState.cancelEnqueue()
                 throw e
