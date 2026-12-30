@@ -11,6 +11,10 @@ cadence, heart rate, battery). The app shows the rides, serves the same web
 dashboard to a browser on the same Wi-Fi, and backs everything up to a chosen
 folder, Google Drive included.
 
+It also [works with](#works-with) **[Home Assistant](https://github.com/Pr0zak/ha-avinox)**,
+to show the bike's battery, range and rides there, and **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/)**,
+a website that shows ride files in the browser.
+
 > Independent project. Not affiliated with, endorsed by or supported by DJI,
 > Avinox or any bike maker. "DJI" and "Avinox" are trademarks of their owners
 > and are used here only to say which bikes this works with.
@@ -114,6 +118,9 @@ Nano, Google's ML Kit sends Google usage data, not the questions
   charts per week. ZevoSync sends it the values after each sync. Its page says how
   to install it. Without it, Home Assistant shows the bike under Mobile App with
   fewer sensors.
+
+  <img src="docs/screenshots/home-assistant-card.png" width="320" alt="The bike's card in Home Assistant: battery, charging, range in each mode, the last ride and all rides">
+
 - **[Avinox Ride Explorer](https://avinox-beta.avinoxride.workers.dev/):**
   an independent website that shows Avinox ride files in the browser. ZevoSync
   imports its zip, and Save ride file on the ride page saves the `.proto` file it
